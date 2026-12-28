@@ -105,8 +105,23 @@ public enum LocalServer {
 
         // Verify the accepted loopback connection belongs to the expected process
         // BEFORE sending any HTTP request line or headers (including CSRF token).
-        let isOwned = ownershipCheck?(expectedPID, serverPort, clientPort)
-            ?? (lt_socket_owned_by(expectedPID, serverPort, clientPort) == 1)
+        // On macOS, `connect()` can return slightly before the server's `accept()`
+        // installs a file descriptor for `proc_pidinfo`, so retry briefly.
+        var isOwned = false
+        for attempt in 0..<10 {
+            let owned = ownershipCheck?(expectedPID, serverPort, clientPort)
+                ?? (lt_socket_owned_by(expectedPID, serverPort, clientPort) == 1)
+            if owned {
+                isOwned = true
+                break
+            }
+            if ownershipCheck != nil {
+                break
+            }
+            if attempt < 9 {
+                Darwin.usleep(10_000)
+            }
+        }
         guard isOwned else {
             throw LocalServerError.unexpectedOwner
         }
