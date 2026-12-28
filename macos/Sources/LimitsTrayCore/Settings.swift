@@ -3,24 +3,27 @@ import Foundation
 public final class Settings: Codable {
     public var hideEmpty: Bool
     public var resetNews: Bool
+    public var showForecast: Bool
     public var theme: String
     public var hidden: Set<String>
 
-    public init(hideEmpty: Bool = true, resetNews: Bool = false, theme: String = "dark", hidden: Set<String> = []) {
+    public init(hideEmpty: Bool = true, resetNews: Bool = false, showForecast: Bool = true, theme: String = "dark", hidden: Set<String> = []) {
         self.hideEmpty = hideEmpty
         self.resetNews = resetNews
+        self.showForecast = showForecast
         self.theme = theme
         self.hidden = hidden
     }
 
     enum CodingKeys: String, CodingKey {
-        case hideEmpty, resetNews, theme, hidden
+        case hideEmpty, resetNews, showForecast, theme, hidden
     }
 
     public required init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.hideEmpty = try container.decodeIfPresent(Bool.self, forKey: .hideEmpty) ?? true
         self.resetNews = try container.decodeIfPresent(Bool.self, forKey: .resetNews) ?? false
+        self.showForecast = try container.decodeIfPresent(Bool.self, forKey: .showForecast) ?? true
         self.theme = try container.decodeIfPresent(String.self, forKey: .theme) ?? "dark"
         self.hidden = try container.decodeIfPresent(Set<String>.self, forKey: .hidden) ?? []
     }

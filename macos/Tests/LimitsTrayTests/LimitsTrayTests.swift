@@ -287,6 +287,166 @@ final class LimitsTrayTests: XCTestCase {
 
         XCTAssertEqual(client.nextCheck, now.addingTimeInterval(3600))
     }
+
+    func testBurnRateGoldenCasesAndEdgeCases() throws {
+        let t0 = Date(timeIntervalSince1970: 1_772_359_200) // 2026-03-01T10:00:00Z
+        let reset = t0.addingTimeInterval(4 * 3600)
+
+        // Golden case 1: 20%, -8 pp/h, 4h left -> runway 2h30m, deficit 1h30m, critical.
+        let fast = BurnStore()
+        fast.record(source: "codex", window: "5 часов", remainingPct: 28, reset: reset, observedAt: t0.addingTimeInterval(-3600))
+        fast.record(source: "codex", window: "5 часов", remainingPct: 24, reset: reset, observedAt: t0.addingTimeInterval(-1800))
+        fast.record(source: "codex", window: "5 часов", remainingPct: 20, reset: reset, observedAt: t0)
+        let f1 = fast.evaluate(source: "codex", row: Limit(name: "5 часов", left: 20, reset: reset), now: t0)
+        XCTAssertEqual(f1.status, .critical)
+        XCTAssertEqual(f1.icon, "🔴")
+        XCTAssertEqual(f1.ratePerHour ?? 0, 8, accuracy: 0.01)
+        XCTAssertEqual(f1.runwayHours ?? 0, 2.5, accuracy: 0.01)
+        XCTAssertEqual(f1.line1, "−8 п.п./ч · ~2 ч 30 мин")
+        XCTAssertEqual(f1.line2, "На 1 ч 30 мин не хватит")
+
+        // Golden case 2: 20%, -3 pp/h, 4h left -> runway 6h40m, ~8% projected, ok.
+        let slow = BurnStore()
+        slow.record(source: "codex", window: "5 часов", remainingPct: 23, reset: reset, observedAt: t0.addingTimeInterval(-3600))
+        slow.record(source: "codex", window: "5 часов", remainingPct: 21.5, reset: reset, observedAt: t0.addingTimeInterval(-1800))
+        slow.record(source: "codex", window: "5 часов", remainingPct: 20, reset: reset, observedAt: t0)
+        let f2 = slow.evaluate(source: "codex", row: Limit(name: "5 часов", left: 20, reset: reset), now: t0)
+        XCTAssertEqual(f2.status, .ok)
+        XCTAssertEqual(f2.icon, "🟢")
+        XCTAssertEqual(f2.runwayHours ?? 0, 20.0 / 3.0, accuracy: 0.01)
+        XCTAssertEqual(f2.projectedPct ?? 0, 8, accuracy: 0.05)
+        XCTAssertEqual(f2.line1, "−3 п.п./ч · ~6 ч 40 мин")
+        XCTAssertEqual(f2.line2, "К сбросу ~8%")
+
+        // Golden case 3: no fresh measurements -> unknown, never promises enough.
+        let empty = BurnStore()
+        let f3 = empty.evaluate(source: "codex", row: Limit(name: "5 часов", left: 20, reset: reset), now: t0)
+        XCTAssertEqual(f3.status, .unknown)
+        XCTAssertEqual(f3.icon, "⚪")
+        XCTAssertFalse(f3.line2.localizedCaseInsensitiveContains("Хватит"))
+
+        // Borderline yellow: 20%, -4.5 pp/h, 4h left -> ~2% projected.
+        let warn = BurnStore()
+        warn.record(source: "codex", window: "5 часов", remainingPct: 24.5, reset: reset, observedAt: t0.addingTimeInterval(-3600))
+        warn.record(source: "codex", window: "5 часов", remainingPct: 22.25, reset: reset, observedAt: t0.addingTimeInterval(-1800))
+        warn.record(source: "codex", window: "5 часов", remainingPct: 20, reset: reset, observedAt: t0)
+        let fw = warn.evaluate(source: "codex", row: Limit(name: "5 часов", left: 20, reset: reset), now: t0)
+        XCTAssertEqual(fw.status, .warning)
+        XCTAssertEqual(fw.icon, "🟡")
+
+        // Zero burn: no infinity.
+        let flat = BurnStore()
+        flat.record(source: "codex", window: "5 часов", remainingPct: 50, reset: reset, observedAt: t0.addingTimeInterval(-3600))
+        flat.record(source: "codex", window: "5 часов", remainingPct: 50, reset: reset, observedAt: t0.addingTimeInterval(-1800))
+        flat.record(source: "codex", window: "5 часов", remainingPct: 50, reset: reset, observedAt: t0)
+        let fz = flat.evaluate(source: "codex", row: Limit(name: "5 часов", left: 50, reset: reset), now: t0)
+        XCTAssertEqual(fz.ratePerHour, 0)
+        XCTAssertNil(fz.runwayHours)
+        XCTAssertEqual(fz.line1, "Расход не наблюдался")
+
+        // Single point, duplicate timestamp, short span (<15 min).
+        let dup = BurnStore()
+        XCTAssertTrue(dup.record(source: "codex", window: "5 часов", remainingPct: 50, reset: reset, observedAt: t0))
+        XCTAssertFalse(dup.record(source: "codex", window: "5 часов", remainingPct: 49, reset: reset, observedAt: t0))
+        XCTAssertFalse(dup.record(source: "codex", window: "5 часов", remainingPct: 49, reset: reset, observedAt: t0.addingTimeInterval(-60)))
+        XCTAssertEqual(dup.evaluate(source: "codex", row: Limit(name: "5 часов", left: 50, reset: reset), now: t0).status, .unknown)
+        dup.record(source: "codex", window: "5 часов", remainingPct: 49, reset: reset, observedAt: t0.addingTimeInterval(300))
+        dup.record(source: "codex", window: "5 часов", remainingPct: 48, reset: reset, observedAt: t0.addingTimeInterval(600))
+        XCTAssertEqual(dup.evaluate(source: "codex", row: Limit(name: "5 часов", left: 48, reset: reset), now: t0.addingTimeInterval(600)).status, .unknown)
+
+        // Stale, reset mismatch, reset due, zero remaining.
+        XCTAssertEqual(fast.evaluate(source: "codex", row: Limit(name: "5 часов", left: 20, reset: reset.addingTimeInterval(7200)), now: t0.addingTimeInterval(61 * 60)).line1, "Данные устарели")
+        XCTAssertEqual(fast.evaluate(source: "codex", row: Limit(name: "5 часов", left: 20, reset: reset.addingTimeInterval(7200)), now: t0).status, .unknown)
+        XCTAssertEqual(fast.evaluate(source: "codex", row: Limit(name: "5 часов", left: 20, reset: t0), now: t0).line1, "Ожидается обновление")
+        XCTAssertEqual(fast.evaluate(source: "codex", row: Limit(name: "5 часов", left: 0, reset: reset), now: t0).status, .critical)
+
+        // Epoch resets: account switch (hashed), quota jump, reset shift.
+        let epochStore = BurnStore()
+        let accA = BurnHistory.hashAccount("user-a@example.com")
+        let accB = BurnHistory.hashAccount("user-b@example.com")
+        XCTAssertNotNil(accA)
+        XCTAssertFalse(accA!.contains("example.com"))
+        epochStore.record(source: "antigravity", window: "Gemini · 5 часов", remainingPct: 80, reset: reset, observedAt: t0.addingTimeInterval(-2400), accountHash: accA)
+        epochStore.record(source: "antigravity", window: "Gemini · 5 часов", remainingPct: 70, reset: reset, observedAt: t0.addingTimeInterval(-1200), accountHash: accA)
+        epochStore.record(source: "antigravity", window: "Gemini · 5 часов", remainingPct: 60, reset: reset, observedAt: t0, accountHash: accA)
+        let e1 = epochStore.all.first!.epoch
+        epochStore.record(source: "antigravity", window: "Gemini · 5 часов", remainingPct: 55, reset: reset, observedAt: t0.addingTimeInterval(300), accountHash: accB)
+        XCTAssertEqual(epochStore.all.first!.epoch, e1 + 1)
+        XCTAssertEqual(epochStore.all.first!.points.count, 1)
+        epochStore.record(source: "antigravity", window: "Gemini · 5 часов", remainingPct: 90, reset: reset, observedAt: t0.addingTimeInterval(600), accountHash: accB)
+        XCTAssertEqual(epochStore.all.first!.epoch, e1 + 2)
+        epochStore.record(source: "antigravity", window: "Gemini · 5 часов", remainingPct: 85, reset: reset.addingTimeInterval(5 * 3600), observedAt: t0.addingTimeInterval(900), accountHash: accB)
+        XCTAssertEqual(epochStore.all.first!.epoch, e1 + 3)
+
+        // Clamping [0, 100].
+        let clampStore = BurnStore()
+        clampStore.record(source: "codex", window: "5 часов", remainingPct: 150, reset: reset, observedAt: t0.addingTimeInterval(-1800))
+        clampStore.record(source: "codex", window: "5 часов", remainingPct: -20, reset: reset, observedAt: t0)
+        XCTAssertEqual(clampStore.all.first!.points[0].left, 100)
+        XCTAssertEqual(clampStore.all.first!.points[1].left, 0)
+
+        // Weekly window retention: 1 pp/h with 80% left -> runway 80h -> Critical at 5d (120h), Ok at 2d (48h).
+        let weeklyCrit = BurnStore()
+        let reset5d = t0.addingTimeInterval(5 * 24 * 3600)
+        for step in stride(from: -12, through: -2, by: 2) {
+            let left = 90.0 - Double((step + 12))
+            weeklyCrit.record(source: "codex", window: "Неделя", remainingPct: left, reset: reset5d, observedAt: t0.addingTimeInterval(Double(step) * 3600))
+        }
+        let fwc = weeklyCrit.evaluate(source: "codex", row: Limit(name: "Неделя", left: 80, reset: reset5d), now: t0)
+        XCTAssertEqual(fwc.status, .critical)
+        XCTAssertEqual(fwc.ratePerHour ?? 0, 1, accuracy: 0.05)
+        XCTAssertEqual(fwc.deficitHours ?? 0, 40, accuracy: 0.5)
+
+        let weeklyOk = BurnStore()
+        let reset2d = t0.addingTimeInterval(2 * 24 * 3600)
+        for step in stride(from: -12, through: -2, by: 2) {
+            let left = 90.0 - Double((step + 12))
+            weeklyOk.record(source: "codex", window: "Неделя", remainingPct: left, reset: reset2d, observedAt: t0.addingTimeInterval(Double(step) * 3600))
+        }
+        let fwo = weeklyOk.evaluate(source: "codex", row: Limit(name: "Неделя", left: 80, reset: reset2d), now: t0)
+        XCTAssertEqual(fwo.status, .ok)
+        XCTAssertEqual(fwo.projectedPct ?? 0, 32, accuracy: 0.5)
+
+        // Volatility / spike detection.
+        let spike = BurnStore()
+        spike.record(source: "codex", window: "5 часов", remainingPct: 60, reset: reset, observedAt: t0.addingTimeInterval(-90 * 60))
+        spike.record(source: "codex", window: "5 часов", remainingPct: 58, reset: reset, observedAt: t0.addingTimeInterval(-60 * 60))
+        spike.record(source: "codex", window: "5 часов", remainingPct: 56, reset: reset, observedAt: t0.addingTimeInterval(-30 * 60))
+        spike.record(source: "codex", window: "5 часов", remainingPct: 54, reset: reset, observedAt: t0.addingTimeInterval(-15 * 60))
+        spike.record(source: "codex", window: "5 часов", remainingPct: 35, reset: reset, observedAt: t0.addingTimeInterval(-10 * 60))
+        spike.record(source: "codex", window: "5 часов", remainingPct: 34, reset: reset, observedAt: t0)
+        let fs = spike.evaluate(source: "codex", row: Limit(name: "5 часов", left: 34, reset: reset), now: t0)
+        XCTAssertTrue(fs.isVolatile)
+        XCTAssertTrue(fs.line2.contains("неустойчивый темп"))
+
+        // Ring buffer bound: 200 short-window points cap at <= 120.
+        let ring = BurnStore()
+        for i in 0..<200 {
+            ring.record(source: "codex", window: "5 часов", remainingPct: max(0, 100 - Double(i) * 0.1), reset: reset, observedAt: t0.addingTimeInterval(Double(i) * 60))
+        }
+        XCTAssertLessThanOrEqual(ring.all.first!.points.count, 120)
+
+        // Persistence, clear, privacy, and legacy settings migration.
+        let tempHistory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("limitstray-burn-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempHistory) }
+        let persisted = BurnStore(fileURL: tempHistory)
+        persisted.record(source: "codex", window: "5 часов", remainingPct: 28, reset: reset, observedAt: t0.addingTimeInterval(-3600))
+        persisted.record(source: "codex", window: "5 часов", remainingPct: 24, reset: reset, observedAt: t0.addingTimeInterval(-1800))
+        persisted.record(source: "codex", window: "5 часов", remainingPct: 20, reset: reset, observedAt: t0)
+        persisted.save()
+        let rawJSON = try String(contentsOf: tempHistory, encoding: .utf8)
+        XCTAssertFalse(rawJSON.contains("@example.com"))
+        let reloaded = BurnStore.load(from: tempHistory)
+        XCTAssertEqual(reloaded.evaluate(source: "codex", row: Limit(name: "5 часов", left: 20, reset: reset), now: t0).status, .critical)
+        reloaded.clear()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tempHistory.path))
+        XCTAssertTrue(reloaded.all.isEmpty)
+
+        let legacyJSON = #"{"hideEmpty":true,"resetNews":false,"theme":"dark","hidden":[]}"#
+        let migrated = try JSONDecoder().decode(Settings.self, from: Data(legacyJSON.utf8))
+        XCTAssertTrue(migrated.showForecast)
+    }
 }
 
 private final class MockURLProtocol: URLProtocol {

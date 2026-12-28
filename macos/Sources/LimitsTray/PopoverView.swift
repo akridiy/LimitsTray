@@ -6,11 +6,13 @@ final class PopoverView: NSView {
     private static let outerPad: CGFloat = 10
     private static let cardGap: CGFloat = 10
     private static let cardPadX: CGFloat = 14
-    private static let rowHeight: CGFloat = 38
+    private static let baseRowHeight: CGFloat = 38
+    private static let forecastExtraHeight: CGFloat = 34
 
     var codex: Snapshot?
     var anti: Snapshot?
     var options: Settings
+    var history: BurnStore?
     var news: ResetNews?
     var newsFailed = false
     var offline = false
@@ -37,9 +39,14 @@ final class PopoverView: NSView {
         return Snapshot(at: anti.at, rows: anti.rows.filter { options.shouldShow($0) })
     }
 
+    private func rowHeight(for row: Limit) -> CGFloat {
+        Self.baseRowHeight + (options.showForecast && row.left != nil ? Self.forecastExtraHeight : 0)
+    }
+
     private func quotaCardHeight(_ data: Snapshot?) -> CGFloat {
         guard let data = data else { return 70 }
-        return 66 + CGFloat(data.rows.count) * Self.rowHeight
+        let rowsHeight = data.rows.reduce(CGFloat(0)) { $0 + rowHeight(for: $1) }
+        return 66 + rowsHeight
     }
 
     private var newsCardHeight: CGFloat {
@@ -163,6 +170,18 @@ final class PopoverView: NSView {
         let linkColor = isDark
             ? NSColor(srgbRed: 123/255, green: 215/255, blue: 200/255, alpha: 1)
             : NSColor(srgbRed: 16/255, green: 112/255, blue: 99/255, alpha: 1)
+        let okDotColor = isDark
+            ? NSColor(srgbRed: 118/255, green: 214/255, blue: 152/255, alpha: 1)
+            : NSColor(srgbRed: 24/255, green: 134/255, blue: 118/255, alpha: 1)
+        let warnDotColor = isDark
+            ? NSColor(srgbRed: 245/255, green: 203/255, blue: 92/255, alpha: 1)
+            : NSColor(srgbRed: 181/255, green: 118/255, blue: 0/255, alpha: 1)
+        let critDotColor = isDark
+            ? NSColor(srgbRed: 242/255, green: 119/255, blue: 119/255, alpha: 1)
+            : NSColor(srgbRed: 196/255, green: 49/255, blue: 49/255, alpha: 1)
+        let unkDotColor = isDark
+            ? NSColor(srgbRed: 158/255, green: 166/255, blue: 163/255, alpha: 1)
+            : NSColor(srgbRed: 120/255, green: 125/255, blue: 133/255, alpha: 1)
 
         let cardW = Self.panelWidth - Self.outerPad * 2
         let leftX = Self.outerPad + Self.cardPadX
@@ -221,7 +240,7 @@ final class PopoverView: NSView {
             fill.fill()
         }
 
-        func drawSection(title: String, data: Snapshot?, isOffline: Bool) {
+        func drawSection(title: String, sourceKey: String, data: Snapshot?, isOffline: Bool) {
             let cardH = quotaCardHeight(data)
             drawCard(y: y, height: cardH)
             var cy = y + 10
@@ -262,15 +281,38 @@ final class PopoverView: NSView {
                 drawText(row.resetDateText(), x: leftX + 194, y: cy, width: 84, height: 22, color: muted, font: smallFont, alignRight: true)
                 drawText(row.countdownText(now: now), x: leftX + 284, y: cy, width: 82, height: 22, color: expired ? low : softWhite, font: smallFont, alignRight: true)
                 drawBar(x: leftX, y: cy + 26, width: contentW, percent: row.left, expired: expired)
-                cy += Self.rowHeight
+                if options.showForecast && row.left != nil, let history = history {
+                    let forecast = history.evaluate(source: sourceKey, row: row, now: now)
+                    let dotColor: NSColor
+                    switch forecast.status {
+                    case .ok: dotColor = okDotColor
+                    case .warning: dotColor = warnDotColor
+                    case .critical: dotColor = critDotColor
+                    case .unknown: dotColor = unkDotColor
+                    }
+                    drawText(forecast.line1, x: leftX, y: cy + 33, width: contentW, height: 15, color: muted, font: metaFont)
+                    let dotRect = NSRect(x: leftX, y: cy + 53, width: 7, height: 7)
+                    dotColor.setFill()
+                    NSBezierPath(ovalIn: dotRect).fill()
+                    drawText(
+                        forecast.line2,
+                        x: leftX + 12,
+                        y: cy + 49,
+                        width: contentW - 12,
+                        height: 15,
+                        color: forecast.status == .critical ? critDotColor : softWhite,
+                        font: metaFont
+                    )
+                }
+                cy += rowHeight(for: row)
             }
             y += cardH + Self.cardGap
         }
 
-        drawSection(title: "Codex", data: codex, isOffline: false)
+        drawSection(title: "Codex", sourceKey: "codex", data: codex, isOffline: false)
         let filtered = filteredAnti()
         if filtered?.rows.isEmpty != true {
-            drawSection(title: "Antigravity", data: filtered, isOffline: offline)
+            drawSection(title: "Antigravity", sourceKey: "antigravity", data: filtered, isOffline: offline)
         }
 
         guard options.resetNews else { return }

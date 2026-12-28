@@ -27,7 +27,7 @@ record Limit(string Name, double? Left, DateTimeOffset? Reset)
         return $"{end.LocalDateTime:dd.MM HH:mm}   ·   {delta}";
     }
 }
-record Snapshot(DateTimeOffset At, Limit[] Rows);
+record Snapshot(DateTimeOffset At, Limit[] Rows, string? Account = null);
 
 static class Sources
 {
@@ -168,9 +168,12 @@ static class Sources
                         return res.IsSuccessStatusCode ? JsonNode.Parse(await res.Content.ReadAsStringAsync()) : null;
                     }
                     Limit[] models = [];
+                    string? account = null;
                     try
                     {
                         var obj = await Read("GetUserStatus");
+                        account = BurnHistory.HashAccount(obj?["userStatus"]?["email"]?.ToString()
+                            ?? obj?["userStatus"]?["userId"]?.ToString());
                         if (obj?["userStatus"]?["cascadeModelConfigData"]?["clientModelConfigs"] is JsonArray configs)
                             models = Models(configs);
                     }
@@ -183,7 +186,7 @@ static class Sources
                     }
                     catch (Exception ex) { Debug.WriteLine(ex.GetType().Name); }
                     var rows = Quotas(groups, models);
-                    if (rows.Length > 0) return new(DateTimeOffset.Now, rows);
+                    if (rows.Length > 0) return new(DateTimeOffset.Now, rows, account);
                 }
                 catch (Exception ex) { Debug.WriteLine(ex.GetType().Name); }
             }

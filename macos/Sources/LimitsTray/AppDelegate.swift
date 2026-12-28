@@ -54,10 +54,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var settingsMenu: NSMenu!
     private var startupItem: NSMenuItem!
     private var resetNewsItem: NSMenuItem!
+    private var showForecastItem: NSMenuItem!
     private var hideEmptyItem: NSMenuItem!
+    private var fixedSettingsCount = 0
     private var themeItems: [String: NSMenuItem] = [:]
 
     private let options = Settings.load()
+    private let history = BurnStore.load()
     private let newsClient = ResetNewsClient()
 
     private var pollTimer: Timer?
@@ -104,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     private func setupPanel() {
         popoverView = PopoverView(options: options)
+        popoverView.history = history
         popoverView.onOpenSource = {
             NSWorkspace.shared.open(ResetNews.siteURL)
         }
@@ -146,6 +150,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         resetNewsItem.state = options.resetNews ? .on : .off
         settingsMenu.addItem(resetNewsItem)
 
+        showForecastItem = NSMenuItem(
+            title: "Прогноз расхода квот",
+            action: #selector(toggleShowForecast),
+            keyEquivalent: ""
+        )
+        showForecastItem.target = self
+        showForecastItem.state = options.showForecast ? .on : .off
+        settingsMenu.addItem(showForecastItem)
+
+        let clearHistoryItem = NSMenuItem(
+            title: "Очистить историю расхода",
+            action: #selector(clearBurnHistory),
+            keyEquivalent: ""
+        )
+        clearHistoryItem.target = self
+        settingsMenu.addItem(clearHistoryItem)
+
         hideEmptyItem = NSMenuItem(
             title: "Скрывать модели без данных",
             action: #selector(toggleHideEmpty),
@@ -172,6 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let header = NSMenuItem(title: "Лимиты Antigravity", action: nil, keyEquivalent: "")
         header.isEnabled = false
         settingsMenu.addItem(header)
+        fixedSettingsCount = settingsMenu.numberOfItems
 
         menu.addItem(settingsParent)
         menu.addItem(NSMenuItem(title: "Выход", action: #selector(quitApp), keyEquivalent: "q"))
@@ -245,8 +267,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         for (value, item) in themeItems {
             item.state = (options.theme != "light") == (value == "dark") ? .on : .off
         }
-        while settingsMenu.numberOfItems > 6 {
-            settingsMenu.removeItem(at: 6)
+        while settingsMenu.numberOfItems > fixedSettingsCount {
+            settingsMenu.removeItem(at: fixedSettingsCount)
         }
         for row in popoverView.anti?.rows ?? [] {
             let item = NSMenuItem(title: row.name, action: #selector(toggleModel(_:)), keyEquivalent: "")
@@ -293,6 +315,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         options.hideEmpty.toggle()
         options.save()
         hideEmptyItem.state = options.hideEmpty ? .on : .off
+        popoverView.updateLayout()
+        if popoverPanel.isVisible { positionPopover() }
+    }
+
+    @objc private func toggleShowForecast() {
+        options.showForecast.toggle()
+        options.save()
+        showForecastItem.state = options.showForecast ? .on : .off
+        popoverView.updateLayout()
+        if popoverPanel.isVisible { positionPopover() }
+    }
+
+    @objc private func clearBurnHistory() {
+        history.clear()
         popoverView.updateLayout()
         if popoverPanel.isVisible { positionPopover() }
     }
@@ -393,10 +429,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 guard let self = self else { return }
                 if let nextCodex = nextCodex {
                     self.popoverView.codex = nextCodex
+                    self.history.recordSnapshot(source: "codex", snapshot: nextCodex)
                 }
                 if let nextAnti = nextAnti {
                     self.popoverView.anti = nextAnti
                     self.popoverView.offline = false
+                    self.history.recordSnapshot(source: "antigravity", snapshot: nextAnti)
                     Sources.saveCache(nextAnti)
                 } else {
                     self.popoverView.offline = true
@@ -404,6 +442,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                         self.popoverView.anti = Sources.loadCache()
                     }
                 }
+                self.history.save()
                 self.popoverView.loading = false
                 self.popoverView.updateLayout()
                 if self.popoverPanel.isVisible {

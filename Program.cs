@@ -6,6 +6,7 @@ sealed class Tip : Form
 {
     public Snapshot? Codex, Anti;
     public readonly Settings Options = Settings.Load();
+    public readonly BurnStore History = BurnStore.Load();
     public ResetNews? News;
     public bool NewsFailed;
     Rectangle source;
@@ -34,8 +35,9 @@ sealed class Tip : Form
     {
         get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80; return p; }
     }
-    const int OuterPad = 10, CardGap = 10, CardPadX = 14, RowHeight = 38;
-    static int QuotaCardHeight(Snapshot? data) => data == null ? 70 : 66 + data.Rows.Length * RowHeight;
+    const int OuterPad = 10, CardGap = 10, CardPadX = 14, BaseRowHeight = 38, ForecastExtraHeight = 34;
+    int RowHeight(Limit r) => BaseRowHeight + (Options.ShowForecast && r.Left != null ? ForecastExtraHeight : 0);
+    int QuotaCardHeight(Snapshot? data) => data == null ? 70 : 66 + data.Rows.Sum(RowHeight);
     int NewsCardHeight => News == null ? 72 : 132;
     public void ResizeTip()
     {
@@ -91,6 +93,10 @@ sealed class Tip : Form
         using var dim = new SolidBrush(dark ? Color.FromArgb(104, 108, 115) : Color.FromArgb(120, 125, 133));
         using var low = new SolidBrush(dark ? Color.FromArgb(245, 185, 113) : Color.FromArgb(181, 94, 4));
         using var link = new SolidBrush(dark ? Color.FromArgb(123, 215, 200) : Color.FromArgb(16, 112, 99));
+        using var okDot = new SolidBrush(dark ? Color.FromArgb(118, 214, 152) : Color.FromArgb(24, 134, 118));
+        using var warnDot = new SolidBrush(dark ? Color.FromArgb(245, 203, 92) : Color.FromArgb(181, 118, 0));
+        using var critDot = new SolidBrush(dark ? Color.FromArgb(242, 119, 119) : Color.FromArgb(196, 49, 49));
+        using var unkDot = new SolidBrush(dark ? Color.FromArgb(158, 166, 163) : Color.FromArgb(120, 125, 133));
 
         using var format = new StringFormat
         {
@@ -132,7 +138,7 @@ sealed class Tip : Form
             g.FillPath(p < 20 ? lowBarBrush : okBarBrush, fill);
         }
 
-        void Section(string title, Snapshot? data, bool offline)
+        void Section(string title, string sourceKey, Snapshot? data, bool offline)
         {
             int cardH = QuotaCardHeight(data);
             DrawCard(y, cardH);
@@ -174,14 +180,29 @@ sealed class Tip : Form
                 Text(r.ResetDate, leftX + 194, cy, 84, 22, smallFont, muted, true);
                 Text(r.Countdown(now), leftX + 284, cy, 82, 22, smallFont, expired ? low : softWhite, true);
                 DrawBar(leftX, cy + 26, contentW, r.Left, expired);
-                cy += RowHeight;
+                if (Options.ShowForecast && r.Left != null)
+                {
+                    var forecast = History.Evaluate(sourceKey, r, now);
+                    var dot = forecast.Status switch
+                    {
+                        BurnStatus.Ok => okDot,
+                        BurnStatus.Warning => warnDot,
+                        BurnStatus.Critical => critDot,
+                        _ => unkDot
+                    };
+                    Text(forecast.Line1, leftX, cy + 33, contentW, 15, metaFont, muted);
+                    g.FillEllipse(dot, leftX, cy + 53, 7, 7);
+                    Text(forecast.Line2, leftX + 12, cy + 49, contentW - 12, 15, metaFont,
+                        forecast.Status == BurnStatus.Critical ? critDot : softWhite);
+                }
+                cy += RowHeight(r);
             }
             y += cardH + CardGap;
         }
 
-        Section("Codex", Codex, false);
+        Section("Codex", "codex", Codex, false);
         if (filtered?.Rows.Length != 0)
-            Section("Antigravity", filtered, Offline);
+            Section("Antigravity", "antigravity", filtered, Offline);
 
         if (!Options.ResetNews) return;
 
@@ -259,7 +280,16 @@ static class Program
 
     static async Task Refresh(Tip tip)
     {
-        try { tip.Codex = await Task.Run(Sources.Codex) ?? tip.Codex; } catch { }
+        try
+        {
+            var codex = await Task.Run(Sources.Codex);
+            if (codex != null)
+            {
+                tip.Codex = codex;
+                tip.History.RecordSnapshot("codex", codex);
+            }
+        }
+        catch { }
         try
         {
             var next = await Task.Run(Sources.Antigravity);
@@ -267,6 +297,7 @@ static class Program
             if (next != null)
             {
                 tip.Anti = next;
+                tip.History.RecordSnapshot("antigravity", next);
                 Directory.CreateDirectory(Path.GetDirectoryName(Sources.Cache)!);
                 File.WriteAllText(Sources.Cache, JsonSerializer.Serialize(next));
             }
@@ -274,6 +305,7 @@ static class Program
                 tip.Anti = JsonSerializer.Deserialize<Snapshot>(File.ReadAllText(Sources.Cache));
         }
         catch { tip.Offline = true; }
+        tip.History.Save();
         tip.Loading = false;
         tip.ResizeTip();
     }
@@ -386,6 +418,22 @@ static class Program
             tip.ResizeTip();
         };
         settings.DropDownItems.Add(news);
+        var forecastItem = new ToolStripMenuItem("Прогноз расхода квот")
+            { Checked = options.ShowForecast, CheckOnClick = true };
+        forecastItem.Click += (_, _) =>
+        {
+            options.ShowForecast = forecastItem.Checked;
+            options.Save();
+            tip.ResizeTip();
+        };
+        settings.DropDownItems.Add(forecastItem);
+        var clearHistory = new ToolStripMenuItem("Очистить историю расхода");
+        clearHistory.Click += (_, _) =>
+        {
+            tip.History.Clear();
+            tip.ResizeTip();
+        };
+        settings.DropDownItems.Add(clearHistory);
         var empty = new ToolStripMenuItem("Скрывать модели без данных")
             { Checked = options.HideEmpty, CheckOnClick = true };
         empty.Click += (_, _) =>
@@ -421,12 +469,13 @@ static class Program
         settings.DropDownItems.Add(themeMenu);
         settings.DropDownItems.Add(new ToolStripSeparator());
         settings.DropDownItems.Add(new ToolStripMenuItem("Лимиты Antigravity") { Enabled = false });
+        int fixedItems = settings.DropDownItems.Count;
         settings.DropDownOpening += (_, _) =>
         {
             Settings.UpdateStartup(startup, false);
             foreach (var entry in themeItems) entry.Item.Checked = Tip.IsDarkTheme(options.Theme) == (entry.Value == "dark");
             var items = settings.DropDownItems;
-            while (items.Count > 6) items[6].Dispose();
+            while (items.Count > fixedItems) items[fixedItems].Dispose();
             foreach (var row in tip.Anti?.Rows ?? [])
             {
                 var item = new ToolStripMenuItem(row.Name.Replace("&", "&&"))

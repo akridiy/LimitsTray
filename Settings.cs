@@ -30,6 +30,7 @@ sealed class Settings
     static readonly string FileName = Path.Combine(Path.GetDirectoryName(Sources.Cache)!, "settings.json");
     public bool HideEmpty { get; set; } = true;
     public bool ResetNews { get; set; }
+    public bool ShowForecast { get; set; } = true;
     public string Theme { get; set; } = "dark"; // "dark", "light"
     public HashSet<string> Hidden { get; set; } = [];
     public bool Show(Limit row) => !Hidden.Contains(row.Name) && (!HideEmpty || row.Left != null || row.Reset != null);

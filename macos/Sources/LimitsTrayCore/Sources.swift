@@ -338,6 +338,7 @@ public enum Sources {
                 }
 
                 var modelsList: [Limit] = []
+                var accountHash: String? = nil
                 if let response = try? LocalServer.postJSON(
                     port: port,
                     expectedPID: server.pid,
@@ -346,10 +347,14 @@ public enum Sources {
                 ),
                    (200..<300).contains(response.statusCode),
                    let obj = try? JSONSerialization.jsonObject(with: response.body) as? [String: Any],
-                   let userStatus = obj["userStatus"] as? [String: Any],
-                   let cascade = userStatus["cascadeModelConfigData"] as? [String: Any],
-                   let configs = cascade["clientModelConfigs"] as? [[String: Any]] {
-                    modelsList = models(from: configs)
+                   let userStatus = obj["userStatus"] as? [String: Any] {
+                    accountHash = BurnHistory.hashAccount(
+                        (userStatus["email"] as? String) ?? (userStatus["userId"] as? String)
+                    )
+                    if let cascade = userStatus["cascadeModelConfigData"] as? [String: Any],
+                       let configs = cascade["clientModelConfigs"] as? [[String: Any]] {
+                        modelsList = models(from: configs)
+                    }
                 }
 
                 var groupsList: [[String: Any]] = []
@@ -368,7 +373,7 @@ public enum Sources {
 
                 let rows = quotas(groups: groupsList, models: modelsList)
                 if !rows.isEmpty {
-                    return Snapshot(at: now, rows: rows)
+                    return Snapshot(at: now, rows: rows, account: accountHash)
                 }
             }
         }

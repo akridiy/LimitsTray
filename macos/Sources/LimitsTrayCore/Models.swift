@@ -62,10 +62,12 @@ public struct Limit: Codable, Equatable, Sendable {
 public struct Snapshot: Codable, Equatable, Sendable {
     public let at: Date
     public let rows: [Limit]
+    public let account: String?
 
-    public init(at: Date, rows: [Limit]) {
+    public init(at: Date, rows: [Limit], account: String? = nil) {
         self.at = at
         self.rows = rows
+        self.account = account
     }
 
     public func isStale(now: Date, maxAge: TimeInterval = 1800) -> Bool {

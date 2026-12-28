@@ -21,7 +21,7 @@ The widget shows the last known values immediately, then checks for updates. It 
 3. Launch **LimitsTray** on macOS 13 (Ventura) or later (Apple Silicon or Intel). Because the app is ad hoc signed and not notarized with Developer ID, Gatekeeper may warn on first launch: right-click **LimitsTray.app** and choose **Open**, or allow it in **System Settings → Privacy & Security**. Do not disable Gatekeeper globally.
 4. Right-click (or Control-click) the ring icon in the menu bar to open settings or quit.
 
-The interface is in Russian. In Settings, you can start the widget at sign-in, hide models with no quota data, or choose which Antigravity models to display. Startup is off by default.
+The interface is in Russian. In Settings, you can start the widget at sign-in, toggle the quota burn-rate forecast, clear burn-rate history, hide models with no quota data, or choose which Antigravity models to display. Startup is off by default.
 
 ## Optional Codex reset alerts
 
@@ -37,7 +37,8 @@ While enabled, the widget requests the public forecast over HTTPS every 15 minut
 
 - **Codex** — LimitsTray reads quota events from the local session logs (`$CODEX_HOME/sessions` or `~/.codex/sessions`). It checks the last megabyte of each of the 20 most recently modified files. Values can stay unchanged until Codex records another event.
 - **Antigravity** — Open Antigravity and sign in to get live quotas. Before sending the local token, LimitsTray checks that the expected language server owned by the current user owns the connection on `127.0.0.1` (Windows: `GetExtendedTcpTable`; macOS: `libproc` / `proc_pidfdinfo`). Proxies, redirects, and cookies are disabled for local requests. If ownership cannot be verified, no token is sent and the widget shows cached values or an unavailable status. After an account switch, cached values may belong to the previous account until the next successful refresh.
-- **Local storage** — Settings and cached Antigravity quotas are stored in `%LOCALAPPDATA%/LimitsTray` on Windows and `~/Library/Application Support/LimitsTray` on macOS. The widget does not upload session logs or account data to external services.
+- **Burn-rate forecast** — Using only existing snapshots (no extra API calls, no polling changes, no telemetry), LimitsTray estimates consumption in percentage points per hour (`−8 п.п./ч · ~2 ч 30 мин`) via a Theil–Sen median slope and compares projected remaining quota to each limit's own reset time (`🟢` ok, `🟡` borderline, `🔴` likely to run out early, `⚪` insufficient/stale data). Independent windows, models, accounts (hashed via truncated SHA-256), and reset epochs are isolated in a bounded ring buffer (`burn_history.json`) with no raw emails, tokens, or session logs saved. Cached/offline snapshots are never recorded as new measurements.
+- **Local storage** — Settings, cached Antigravity quotas, and burn-rate history (`burn_history.json`) are stored in `%LOCALAPPDATA%/LimitsTray` on Windows and `~/Library/Application Support/LimitsTray` on macOS. The widget does not upload session logs or account data to external services.
 - **macOS verification status** — The macOS universal build and unit tests run on GitHub Actions `macos-latest` using synthetic data. Live integration against a signed-in macOS Antigravity installation, interactive hover UI on a physical Mac, and execution on Intel Mac hardware have not yet been verified.
 
 LimitsTray is an independent project. It displays limits and does not change or reset them.
