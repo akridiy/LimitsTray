@@ -16,6 +16,8 @@ final class PopoverView: NSView {
     var news: ResetNews?
     var newsFailed = false
     var offline = false
+    var codexLiveFailed = false
+    var codexAuthBlocked = false
     var loading = true
     var onOpenSource: (() -> Void)?
 
@@ -36,7 +38,12 @@ final class PopoverView: NSView {
 
     private func filteredAnti() -> Snapshot? {
         guard let anti = anti else { return nil }
-        return Snapshot(at: anti.at, rows: anti.rows.filter { options.shouldShow($0) })
+        return Snapshot(
+            at: anti.at,
+            rows: anti.rows.filter { options.shouldShow($0) },
+            account: anti.account,
+            source: anti.source
+        )
     }
 
     private func rowHeight(for row: Limit) -> CGFloat {
@@ -240,15 +247,22 @@ final class PopoverView: NSView {
             fill.fill()
         }
 
-        func drawSection(title: String, sourceKey: String, data: Snapshot?, isOffline: Bool) {
+        func drawSection(title: String, sourceKey: String, data: Snapshot?, isOffline: Bool, failed: Bool = false) {
             let cardH = quotaCardHeight(data)
             drawCard(y: y, height: cardH)
             var cy = y + 10
             drawText(title, x: leftX, y: cy, width: 150, height: 22, color: white, font: titleFont)
             if let data = data {
-                let stale = isOffline || data.isStale(now: now)
+                let isLogs = data.source == .fallbackLogs
+                let isCache = isOffline || data.source == .cache
+                let expiredAny = data.hasExpiredReset(now: now)
+                let stale = isLogs || isCache || failed || expiredAny || now.timeIntervalSince(data.at) > 1800
                 let stamp = DateFormatting.dayMonthTime(data.at)
-                let badge = isOffline ? "Кэш · \(stamp)" : (stale ? "Устарело · \(stamp)" : "Данные \(stamp)")
+                let badge = isLogs ? "Логи (не live) · \(stamp)"
+                    : isCache ? "Кэш · \(stamp)"
+                    : stale ? "Устарело · \(stamp)"
+                    : data.source == .live ? "Live · \(stamp)"
+                    : "Данные \(stamp)"
                 drawText(badge, x: leftX + 140, y: cy, width: contentW - 140, height: 22, color: stale ? low : dim, font: metaFont, alignRight: true)
             }
             cy += 22
@@ -257,6 +271,10 @@ final class PopoverView: NSView {
                 let emptyText: String
                 if loading {
                     emptyText = "Обновление…"
+                } else if title == "Codex" && codexAuthBlocked {
+                    emptyText = "Codex требует входа или недоступен"
+                } else if title == "Codex" && codexLiveFailed {
+                    emptyText = "Нет live-данных Codex"
                 } else if title == "Codex" {
                     emptyText = "Нет данных в сеансах Codex"
                 } else {
@@ -282,7 +300,16 @@ final class PopoverView: NSView {
                 drawText(row.countdownText(now: now), x: leftX + 284, y: cy, width: 82, height: 22, color: expired ? low : softWhite, font: smallFont, alignRight: true)
                 drawBar(x: leftX, y: cy + 26, width: contentW, percent: row.left, expired: expired)
                 if options.showForecast && row.left != nil, let history = history {
-                    let forecast = history.evaluate(source: sourceKey, row: row, now: now)
+                    let disconnected = isOffline || failed || data.source != .live || data.isStale(now: now)
+                    let forecast = (disconnected && !expired)
+                        ? BurnForecast(
+                            status: .unknown, ratePerHour: nil, runwayHours: nil,
+                            projectedPct: nil, deficitHours: nil, isVolatile: false,
+                            minRate: nil, maxRate: nil,
+                            line1: data.source == .fallbackLogs ? "Данные из логов" : "Данные устарели",
+                            line2: "Нет live-данных"
+                        )
+                        : history.evaluate(source: sourceKey, row: row, now: now)
                     let dotColor: NSColor
                     switch forecast.status {
                     case .ok: dotColor = okDotColor
@@ -309,7 +336,7 @@ final class PopoverView: NSView {
             y += cardH + Self.cardGap
         }
 
-        drawSection(title: "Codex", sourceKey: "codex", data: codex, isOffline: false)
+        drawSection(title: "Codex", sourceKey: "codex", data: codex, isOffline: false, failed: codexLiveFailed)
         let filtered = filteredAnti()
         if filtered?.rows.isEmpty != true {
             drawSection(title: "Antigravity", sourceKey: "antigravity", data: filtered, isOffline: offline)

@@ -12,6 +12,8 @@ final class LimitsTrayTests: XCTestCase {
         XCTAssertNotNil(snapshot)
         guard let s = snapshot else { return }
 
+        XCTAssertEqual(s.source, .fallbackLogs)
+        XCTAssertTrue(s.isStale(now: s.at))
         XCTAssertEqual(s.rows.count, 2)
         XCTAssertEqual(s.rows[0].name, "5 часов")
         XCTAssertEqual(s.rows[0].percentText, "96%")
@@ -111,10 +113,193 @@ final class LimitsTrayTests: XCTestCase {
 
     func testCacheStaleness() {
         let now = Date()
-        let fresh = Snapshot(at: now.addingTimeInterval(-300), rows: [])
-        let stale = Snapshot(at: now.addingTimeInterval(-3600), rows: [])
+        let fresh = Snapshot(at: now.addingTimeInterval(-300), rows: [], source: .live)
+        let staleAge = Snapshot(at: now.addingTimeInterval(-3600), rows: [], source: .live)
+        let unknown = Snapshot(at: now.addingTimeInterval(-60), rows: [])
+        let logs = Snapshot(at: now.addingTimeInterval(-60), rows: [], source: .fallbackLogs)
+        let cache = Snapshot(at: now.addingTimeInterval(-60), rows: [], source: .cache)
+        let expiredReset = Snapshot(
+            at: now,
+            rows: [Limit(name: "5 часов", left: 50, reset: now.addingTimeInterval(-1))],
+            source: .live
+        )
         XCTAssertFalse(fresh.isStale(now: now))
-        XCTAssertTrue(stale.isStale(now: now))
+        XCTAssertTrue(staleAge.isStale(now: now))
+        XCTAssertTrue(unknown.isStale(now: now))
+        XCTAssertTrue(logs.isStale(now: now))
+        XCTAssertTrue(cache.isStale(now: now))
+        XCTAssertTrue(expiredReset.hasExpiredReset(now: now))
+        XCTAssertTrue(expiredReset.isStale(now: now))
+    }
+
+    func testCodexLiveProtocolAndParsing() throws {
+        XCTAssertEqual(CodexLive.clientVersion, "1.3.0")
+
+        let initData = Data(CodexLive.buildInitializeRequest(id: 1).utf8)
+        let initObj = try XCTUnwrap(JSONSerialization.jsonObject(with: initData) as? [String: Any])
+        XCTAssertEqual(initObj["id"] as? Int, 1)
+        XCTAssertEqual(initObj["method"] as? String, "initialize")
+        let initParams = try XCTUnwrap(initObj["params"] as? [String: Any])
+        let clientInfo = try XCTUnwrap(initParams["clientInfo"] as? [String: Any])
+        XCTAssertEqual(clientInfo["name"] as? String, "LimitsTray")
+        XCTAssertEqual(clientInfo["version"] as? String, "1.3.0")
+
+        XCTAssertEqual(CodexLive.buildInitializedNotification(), #"{"method":"initialized"}"#)
+
+        let readData = Data(CodexLive.buildRateLimitsReadRequest(id: 2).utf8)
+        let readObj = try XCTUnwrap(JSONSerialization.jsonObject(with: readData) as? [String: Any])
+        XCTAssertEqual(readObj["id"] as? Int, 2)
+        XCTAssertEqual(readObj["method"] as? String, "account/rateLimits/read")
+
+        let observed = Date(timeIntervalSince1970: 1_772_359_200)
+
+        // Strict bucket selection: map without "codex" must NOT fall back to legacy rateLimits.
+        let wrongBucketMap: [String: Any] = [
+            "rateLimitsByLimitId": [
+                "other": ["primary": ["usedPercent": 10, "windowDurationMins": 300]]
+            ],
+            "rateLimits": [
+                "limitId": "codex",
+                "primary": ["usedPercent": 20, "windowDurationMins": 300]
+            ]
+        ]
+        XCTAssertNil(CodexLive.parseRateLimitsResult(wrongBucketMap, observedAt: observed))
+
+        // Non-dict rateLimitsByLimitId must fail closed.
+        let malformedMap: [String: Any] = [
+            "rateLimitsByLimitId": NSNull(),
+            "rateLimits": ["limitId": "codex", "primary": ["usedPercent": 20, "windowDurationMins": 300]]
+        ]
+        XCTAssertNil(CodexLive.parseRateLimitsResult(malformedMap, observedAt: observed))
+
+        // Valid codex bucket: 100% used = 0% left, missing usedPercent = nil ("—"), empty window skipped.
+        let validMap: [String: Any] = [
+            "accountId": "user-codex@example.com",
+            "rateLimitsByLimitId": [
+                "codex": [
+                    "primary": [
+                        "usedPercent": 100,
+                        "windowDurationMins": 300,
+                        "resetsAt": 1_772_362_800
+                    ],
+                    "secondary": [
+                        "windowDurationMins": 10080,
+                        "resetsAt": 1_772_964_000
+                    ]
+                ],
+                "other": [
+                    "primary": ["usedPercent": 1, "windowDurationMins": 300]
+                ]
+            ]
+        ]
+        let parsed = try XCTUnwrap(CodexLive.parseRateLimitsResult(validMap, observedAt: observed))
+        XCTAssertEqual(parsed.source, .live)
+        XCTAssertNotNil(parsed.account)
+        XCTAssertFalse(parsed.account!.contains("example.com"))
+        XCTAssertEqual(parsed.rows.count, 2)
+        XCTAssertEqual(parsed.rows[0].name, "5 часов")
+        XCTAssertEqual(parsed.rows[0].left, 0)
+        XCTAssertEqual(parsed.rows[0].percentText, "0%")
+        XCTAssertEqual(parsed.rows[1].name, "Неделя")
+        XCTAssertNil(parsed.rows[1].left)
+        XCTAssertEqual(parsed.rows[1].percentText, "—")
+
+        // Clamping and boolean rejection.
+        let edgeMap: [String: Any] = [
+            "rateLimits": [
+                "limitId": "codex",
+                "primary": ["usedPercent": 120, "windowDurationMins": 300],
+                "secondary": ["usedPercent": true, "windowDurationMins": 120]
+            ]
+        ]
+        let edge = try XCTUnwrap(CodexLive.parseRateLimitsResult(edgeMap, observedAt: observed))
+        XCTAssertEqual(edge.rows[0].left, 0)
+        XCTAssertEqual(edge.rows[1].name, "2 ч")
+        XCTAssertNil(edge.rows[1].left)
+
+        // Legacy non-codex bucket rejected.
+        let legacyOther: [String: Any] = [
+            "rateLimits": [
+                "limitId": "something-else",
+                "primary": ["usedPercent": 5, "windowDurationMins": 300]
+            ]
+        ]
+        XCTAssertNil(CodexLive.parseRateLimitsResult(legacyOther, observedAt: observed))
+
+        // Completely empty windows produce nil.
+        let emptyWindows: [String: Any] = [
+            "rateLimits": [
+                "primary": [:],
+                "secondary": [:]
+            ]
+        ]
+        XCTAssertNil(CodexLive.parseRateLimitsResult(emptyWindows, observedAt: observed))
+    }
+
+    func testCodexLiveMatchingErrorAndCoordinator() throws {
+        let lines = [
+            "",
+            "not json",
+            #"{"method":"notification","params":{}}"#,
+            #"{"id":99,"result":{}}"#,
+            #"{"id":2,"result":{"ok":true}}"#
+        ]
+        let matched = try XCTUnwrap(CodexLive.readMatchingResponse(from: lines, expectedId: 2))
+        XCTAssertEqual(matched["id"] as? Int, 2)
+        XCTAssertNil(CodexLive.readMatchingResponse(from: lines, expectedId: 3))
+
+        XCTAssertEqual(CodexLive.classifyError(["code": 401, "message": "nope"]), .authOrPolicyError)
+        XCTAssertEqual(CodexLive.classifyError(["code": -32001, "message": "err"]), .authOrPolicyError)
+        XCTAssertEqual(CodexLive.classifyError(["code": 500, "message": "Please login again"]), .authOrPolicyError)
+        XCTAssertEqual(CodexLive.classifyError(["code": 500, "message": "temporary timeout"]), .transientError)
+
+        XCTAssertFalse(CodexLive.isSafePath(""))
+        XCTAssertFalse(CodexLive.isSafePath("/tmp/bad&path"))
+        XCTAssertFalse(CodexLive.isSafePath("/tmp/bad|path"))
+        XCTAssertFalse(CodexLive.isSafePath("/tmp/bad\"path"))
+        XCTAssertTrue(CodexLive.isSafePath("/opt/homebrew/bin/codex"))
+
+        let tempBin = FileManager.default.temporaryDirectory
+            .appendingPathComponent("limitstray-bin-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempBin, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempBin) }
+        XCTAssertNil(CodexLive.resolveCommand(pathEnv: tempBin.path))
+
+        let fakeCodex = tempBin.appendingPathComponent("codex")
+        try "#!/bin/sh\nexit 0\n".write(to: fakeCodex, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fakeCodex.path)
+        let cmd = try XCTUnwrap(CodexLive.resolveCommand(pathEnv: tempBin.path))
+        XCTAssertEqual(cmd.executablePath, fakeCodex.path)
+        XCTAssertEqual(cmd.arguments, ["app-server", "--listen", "stdio://"])
+
+        // Reader override hook.
+        let expected = CodexReadResult(status: .unavailable, snapshot: nil)
+        CodexLive.readerOverride = { expected }
+        defer { CodexLive.readerOverride = nil }
+        XCTAssertEqual(CodexLive.read(), expected)
+
+        // RefreshCoordinator rate limiting and backoff.
+        let coord = RefreshCoordinator()
+        let t0 = Date(timeIntervalSince1970: 1_772_359_200)
+        XCTAssertTrue(coord.shouldAttemptLive(now: t0, fromHover: false))
+        coord.markLiveAttempt(now: t0)
+        XCTAssertFalse(coord.shouldAttemptLive(now: t0.addingTimeInterval(5), fromHover: true))
+        XCTAssertTrue(coord.shouldAttemptLive(now: t0.addingTimeInterval(11), fromHover: true))
+        XCTAssertFalse(coord.shouldAttemptLive(now: t0.addingTimeInterval(11), fromHover: false))
+        XCTAssertTrue(coord.shouldAttemptLive(now: t0.addingTimeInterval(26), fromHover: false))
+
+        coord.recordLiveResult(.transientError, now: t0)
+        XCTAssertEqual(coord.consecutiveFailures, 1)
+        XCTAssertFalse(coord.shouldAttemptLive(now: t0.addingTimeInterval(10), fromHover: true))
+        coord.recordLiveResult(.ok, now: t0.addingTimeInterval(20))
+        XCTAssertEqual(coord.consecutiveFailures, 0)
+
+        coord.recordLiveResult(.unavailable, now: t0.addingTimeInterval(30))
+        XCTAssertFalse(coord.shouldAttemptLive(now: t0.addingTimeInterval(60), fromHover: true))
+
+        coord.recordLiveResult(.authOrPolicyError, now: t0.addingTimeInterval(200))
+        XCTAssertTrue(coord.authOrPolicyBlocked)
+        XCTAssertFalse(coord.shouldAttemptLive(now: t0.addingTimeInterval(100_000), fromHover: true))
     }
 
     func testLocalServerOwnershipGateAndZeroBytesSent() throws {

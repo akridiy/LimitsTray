@@ -2,16 +2,17 @@ import AppKit
 import LimitsTrayCore
 
 enum StatusIcon {
-    static func render(codex: Snapshot?, now: Date = Date()) -> NSImage {
+    static func render(codex: Snapshot?, now: Date = Date(), stale: Bool = false) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size, flipped: false) { rect in
             let center = NSPoint(x: rect.midX, y: rect.midY)
             let radius: CGFloat = 7.4
             let lineWidth: CGFloat = 1.55
 
+            let isStale = stale || (codex?.isStale(now: now) ?? false)
             let trackColor = NSColor.black.withAlphaComponent(0.30)
-            let arcColor = NSColor.black
-            let diamondColor = NSColor.black.withAlphaComponent(0.45)
+            let arcColor = NSColor.black.withAlphaComponent(isStale ? 0.37 : 1.0)
+            let diamondColor = NSColor.black.withAlphaComponent(isStale ? 0.25 : 0.45)
 
             func drawArc(index: Int, startAngle: CGFloat, endAngle: CGFloat, clockwise: Bool) {
                 let track = NSBezierPath()

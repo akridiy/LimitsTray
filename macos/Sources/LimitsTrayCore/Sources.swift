@@ -73,7 +73,7 @@ public enum Sources {
             rows.append(Limit(name: name, left: left, reset: reset))
         }
 
-        return rows.isEmpty ? nil : Snapshot(at: timestamp, rows: rows)
+        return rows.isEmpty ? nil : Snapshot(at: timestamp, rows: rows, source: .fallbackLogs)
     }
 
     public static func codex(sessionsRoot: URL? = nil) -> Snapshot? {
@@ -373,7 +373,7 @@ public enum Sources {
 
                 let rows = quotas(groups: groupsList, models: modelsList)
                 if !rows.isEmpty {
-                    return Snapshot(at: now, rows: rows, account: accountHash)
+                    return Snapshot(at: now, rows: rows, account: accountHash, source: .live)
                 }
             }
         }

@@ -59,19 +59,47 @@ public struct Limit: Codable, Equatable, Sendable {
     }
 }
 
+public enum SourceKind: String, Codable, Equatable, Sendable {
+    case unknown
+    case live
+    case fallbackLogs
+    case cache
+}
+
 public struct Snapshot: Codable, Equatable, Sendable {
     public let at: Date
     public let rows: [Limit]
     public let account: String?
+    public let source: SourceKind
 
-    public init(at: Date, rows: [Limit], account: String? = nil) {
+    public init(at: Date, rows: [Limit], account: String? = nil, source: SourceKind = .unknown) {
         self.at = at
         self.rows = rows
         self.account = account
+        self.source = source
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.at = try container.decode(Date.self, forKey: .at)
+        self.rows = try container.decode([Limit].self, forKey: .rows)
+        self.account = try container.decodeIfPresent(String.self, forKey: .account)
+        self.source = try container.decodeIfPresent(SourceKind.self, forKey: .source) ?? .unknown
+    }
+
+    public func hasExpiredReset(now: Date) -> Bool {
+        rows.contains { row in
+            guard let end = row.reset else { return false }
+            return end <= now
+        }
     }
 
     public func isStale(now: Date, maxAge: TimeInterval = 1800) -> Bool {
-        return now.timeIntervalSince(at) > maxAge
+        return source != .live || hasExpiredReset(now: now) || now.timeIntervalSince(at) > maxAge
+    }
+
+    public func withSource(_ source: SourceKind) -> Snapshot {
+        Snapshot(at: at, rows: rows, account: account, source: source)
     }
 }
 

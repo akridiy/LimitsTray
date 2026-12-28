@@ -62,11 +62,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private let options = Settings.load()
     private let history = BurnStore.load()
     private let newsClient = ResetNewsClient()
+    private let coordinator = RefreshCoordinator()
 
     private var pollTimer: Timer?
     private var newsTimer: Timer?
     private var hideTimer: Timer?
     private var isRefreshing = false
+    private var deliverToVisible = false
     private var isFetchingNews = false
     private var isMenuOpen = false
     private var newsTask: Task<Void, Never>?
@@ -79,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         setupNotifications()
 
         if let cached = Sources.loadCache() {
-            popoverView.anti = cached
+            popoverView.anti = cached.withSource(.cache)
             popoverView.offline = true
         }
         popoverView.updateLayout()
@@ -368,7 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             positionPopover()
             popoverPanel.orderFrontRegardless()
             startHideMonitor()
-            refreshQuotas()
+            refreshQuotas(fromHover: true)
         }
     }
 
@@ -419,18 +421,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
     }
 
-    private func refreshQuotas() {
-        guard !isRefreshing else { return }
+    private func refreshQuotas(fromHover: Bool = false) {
+        if isRefreshing {
+            if fromHover {
+                deliverToVisible = true
+            }
+            return
+        }
         isRefreshing = true
+        let hadCodex = popoverView.codex != nil
+        let now = Date()
+        let tryLive = coordinator.shouldAttemptLive(now: now, fromHover: fromHover)
+        if tryLive {
+            coordinator.markLiveAttempt(now: now)
+        }
+
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let nextCodex = Sources.codex()
+            var liveResult: CodexReadResult?
+            var fallbackCodex: Snapshot?
+
+            if tryLive {
+                let live = CodexLive.read()
+                liveResult = live
+                self?.coordinator.recordLiveResult(live.status, now: Date())
+                if (live.status != .ok || live.snapshot == nil) && !hadCodex {
+                    fallbackCodex = Sources.codex()?.withSource(.fallbackLogs)
+                }
+            } else if !hadCodex {
+                fallbackCodex = Sources.codex()?.withSource(.fallbackLogs)
+            }
+
             let nextAnti = Sources.antigravity()
+
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                if let nextCodex = nextCodex {
-                    self.popoverView.codex = nextCodex
-                    self.history.recordSnapshot(source: "codex", snapshot: nextCodex)
+                if let live = liveResult {
+                    if live.status == .ok, let liveSnapshot = live.snapshot {
+                        self.popoverView.codex = liveSnapshot
+                        self.popoverView.codexLiveFailed = false
+                        self.popoverView.codexAuthBlocked = false
+                        self.history.recordSnapshot(source: "codex", snapshot: liveSnapshot)
+                    } else {
+                        self.popoverView.codexLiveFailed = true
+                        self.popoverView.codexAuthBlocked = (live.status == .authOrPolicyError)
+                        if self.popoverView.codex == nil, let fallback = fallbackCodex {
+                            self.popoverView.codex = fallback
+                        }
+                    }
+                } else if self.popoverView.codex == nil, let fallback = fallbackCodex {
+                    self.popoverView.codex = fallback
                 }
+
                 if let nextAnti = nextAnti {
                     self.popoverView.anti = nextAnti
                     self.popoverView.offline = false
@@ -438,14 +479,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                     Sources.saveCache(nextAnti)
                 } else {
                     self.popoverView.offline = true
-                    if self.popoverView.anti == nil {
-                        self.popoverView.anti = Sources.loadCache()
+                    if self.popoverView.anti == nil, let cached = Sources.loadCache() {
+                        self.popoverView.anti = cached.withSource(.cache)
                     }
                 }
+
                 self.history.save()
                 self.popoverView.loading = false
                 self.popoverView.updateLayout()
-                if self.popoverPanel.isVisible {
+                if self.popoverPanel.isVisible || self.deliverToVisible {
+                    self.deliverToVisible = false
                     self.positionPopover()
                 }
                 self.updateIcon()
@@ -455,7 +498,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     private func updateIcon() {
-        statusItem.button?.image = StatusIcon.render(codex: popoverView.codex)
+        statusItem.button?.image = StatusIcon.render(codex: popoverView.codex, stale: popoverView.codexLiveFailed)
     }
 
     private func checkResetNews() {
