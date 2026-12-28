@@ -1,36 +1,36 @@
 # LimitsTray
 
-Наведите курсор на кольцо в трее Windows, чтобы увидеть оставшуюся квоту Codex и Google Antigravity, местное время сброса и обратный отсчёт. Верхняя дуга показывает остаток 5-часового лимита Codex, нижняя — недельного. При открытии подсказки виджет сразу показывает последние данные и обновляет их. Фоновая проверка идёт каждые 30 секунд. Программа не меняет лимиты.
+[Download for Windows x64](https://github.com/akridiy/LimitsTray/releases/latest/download/LimitsTray.exe)
 
-## Запуск
+LimitsTray is a Windows system tray widget for Codex and Google Antigravity. Hover over the ring to see your remaining quotas, local reset times, and countdowns. The upper arc shows your remaining five-hour Codex quota. The lower arc shows your weekly quota.
 
-1. Скачайте LimitsTray.exe из раздела Releases на GitHub.
-2. Запустите LimitsTray.exe на Windows 10 или 11 x64. Устанавливать .NET отдельно не нужно.
-3. Если Windows спрятала значок, перетащите его из меню скрытых значков на панель задач. Чтобы завершить работу, нажмите правой кнопкой на кольцо и выберите «Выход».
+The widget shows the last known values immediately, then checks for updates. It also refreshes every 30 seconds in the background. Moving the pointer within the icon won't trigger extra requests.
 
-## Настройки
+## Getting started
 
-Нажмите правой кнопкой на кольцо и откройте «Настройки».
+1. Download **LimitsTray.exe** from the [latest release](https://github.com/akridiy/LimitsTray/releases/latest). The executable is unsigned. You can compare its SHA-256 hash with the one in the release notes.
+2. Run it on Windows 10 or 11 x64. No separate .NET installation is required.
+3. If the ring is hidden, drag it from the tray overflow menu to the taskbar. Right-click it to open settings or quit.
 
-- «Запускать вместе с Windows» запускает виджет при входе текущего пользователя. По умолчанию выключено. Если перенесёте EXE, включите автозапуск заново из нового расположения.
-- «Скрывать модели без данных» включено по умолчанию. Модели с нулевым остатком остаются видимыми.
-- Снимите галочку у строки Antigravity, чтобы скрыть её независимо от остатка. Если скрыты все модели, раздел исчезнет. Параметры отображения сохраняются в %LOCALAPPDATA%/LimitsTray/settings.json.
+The interface is in Russian. In Settings, you can start the widget at sign-in, hide models with no quota data, or choose which Antigravity models to display. Startup is off by default.
 
-## Данные и ограничения
+## Data and privacy
 
-- Codex берёт последние события token_count из журналов в CODEX_HOME/sessions (по умолчанию ~/.codex/sessions). Проверяется последний мегабайт каждого из 20 последних файлов. Время данных в заголовке показывает, когда Codex записал квоту. Без новых событий остаток может устареть.
-- Для получения квот Antigravity откройте приложение и войдите в аккаунт. Виджет читает параметры локального процесса из ~/.gemini/antigravity/daemon или ~/.gemini/antigravity-cli/daemon и запрашивает GetUserStatus и RetrieveUserQuotaSummary только на 127.0.0.1. Локальный интерфейс может меняться между версиями. Кэш в %LOCALAPPDATA%/LimitsTray/last.json содержит названия моделей, остатки и время. При смене аккаунта до обновления могут отображаться предыдущие значения.
-- «Нет данных» означает, что сервис не указал квоту. После срока сброса виджет ждёт новых данных. Общие квоты Gemini показаны один раз для каждого периода из сводки Antigravity. Если сводка недоступна, одинаковые остатки Gemini с одним сроком сброса объединяются.
-- Перед отправкой локального токена Antigravity виджет сверяет PID и время запуска процесса language_server с данными файла подключения. Затем он проверяет через Windows, что серверная сторона установленного TCP-соединения принадлежит этому процессу. Если проверка не удалась, запрос не отправляется. Прокси и перенаправления отключены.
-- Виджет не отправляет журналы или данные аккаунта во внешние сервисы. Это независимый проект.
+- **Codex** — LimitsTray reads quota events from the local session logs. It checks the last megabyte of each of the 20 most recently modified files. Values can stay unchanged until Codex records another event.
+- **Antigravity** — Open Antigravity and sign in to get live quotas. Before sending the local token, LimitsTray checks that the expected language server owns the connection on 127.0.0.1. If the server is unavailable, the widget can show cached values. After an account switch, these may belong to the previous account until the next successful refresh.
+- **Local storage** — Settings and cached Antigravity quotas are stored in `%LOCALAPPDATA%/LimitsTray`. The widget does not upload session logs or account data to external services.
 
-## Сборка из исходников
+LimitsTray is an independent project. It displays limits and does not change or reset them.
 
-На Windows с .NET 10 SDK выполните в PowerShell
+## Build from source
+
+On Windows with the .NET 10 SDK installed, run these commands in PowerShell from the project directory.
 
 ```powershell
 dotnet run -c Release -- --test
 dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist
 ```
 
-Команда --test проверяет обработку тестовых данных и проверку владельца локального соединения без доступа к аккаунтам. Для проверки с локальными данными используйте --check. Полученные preview.png и ring.png могут содержать ваши квоты. Они игнорируются Git. Сборка Release не содержит отладочных символов.
+The self-test uses sample quota data and checks local connection ownership without accessing your accounts. The release executable is written to `dist/LimitsTray.exe`.
+
+Run with `--check` to generate `preview.png` and `ring.png` from local data. These images may reveal your quotas. Git ignores them by default.
