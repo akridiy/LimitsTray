@@ -1,6 +1,6 @@
 # LimitsTray
 
-[Download for Windows x64](https://github.com/akridiy/LimitsTray/releases/latest/download/LimitsTray.exe) · [Download for macOS universal (Apple Silicon & Intel)](https://github.com/akridiy/LimitsTray/releases/download/macos-v1.1.2/LimitsTray-1.1.2-macOS-universal.zip)
+[Download for Windows x64](https://github.com/akridiy/LimitsTray/releases/latest/download/LimitsTray.exe) · [Download for macOS universal (Apple Silicon & Intel)](https://github.com/akridiy/LimitsTray/releases/download/macos-v1.2.0/LimitsTray-1.2.0-macOS-universal.zip)
 
 LimitsTray is a system tray / menu bar widget for Codex and Google Antigravity. Hover over the ring to see your remaining quotas, local reset times, and countdowns. The upper arc shows your remaining five-hour Codex quota. The lower arc shows your weekly quota.
 
@@ -16,7 +16,7 @@ The widget shows the last known values immediately, then checks for updates. It 
 
 ### macOS
 
-1. Download **LimitsTray-1.1.2-macOS-universal.zip** from the [macOS release](https://github.com/akridiy/LimitsTray/releases/tag/macos-v1.1.2). No Xcode or .NET installation is required.
+1. Download **LimitsTray-1.2.0-macOS-universal.zip** from the [macOS release](https://github.com/akridiy/LimitsTray/releases/tag/macos-v1.2.0). No Xcode or .NET installation is required.
 2. Unzip it and drag **LimitsTray.app** into **Applications** (`/Applications`).
 3. Launch **LimitsTray** on macOS 13 (Ventura) or later (Apple Silicon or Intel). Because the app is ad hoc signed and not notarized with Developer ID, Gatekeeper may warn on first launch: right-click **LimitsTray.app** and choose **Open**, or allow it in **System Settings → Privacy & Security**. Do not disable Gatekeeper globally.
 4. Right-click (or Control-click) the ring icon in the menu bar to open settings or quit.
@@ -31,7 +31,7 @@ In Settings, check the item ending in **(codex-reset.com)** to enable native not
 - The last reported reset may apply only to some accounts. Check your own quota above. The first successful check sets a baseline. Later announcements and confirmations can trigger notifications.
 - Click the source link or a notification to open the tracker. If data is stale, the widget hides the forecast.
 
-While enabled, the widget requests the public forecast over HTTPS every 15 minutes and respects `Retry-After`. The provider sees your IP address and the app version (`LimitsTray/1.1.2`). The request contains no account details, tokens, logs, or personal quotas. Turning this option off stops the requests. On Windows, running the optional diagnostic command `--check-resets` explicitly requests one forecast and writes `resets.png`.
+While enabled, the widget requests the public forecast over HTTPS every 15 minutes and respects `Retry-After`. The provider sees your IP address and the app version (`LimitsTray/1.2.0`). The request contains no account details, tokens, logs, or personal quotas. Turning this option off stops the requests. On Windows, running the optional diagnostic command `--check-resets` explicitly requests one forecast and writes `resets.png`.
 
 ## Data, privacy, and limitations
 
@@ -67,4 +67,4 @@ swift test
 swift build -c release --arch arm64 --arch x86_64
 ```
 
-The test suite uses synthetic data and verifies loopback connection ownership without sending headers to an unverified owner. The GitHub Actions workflow `.github/workflows/macos.yml` packages `LimitsTray.app`, ad hoc signs it, and archives `LimitsTray-1.1.2-macOS-universal.zip` via `ditto`.
+The test suite uses synthetic data and verifies loopback connection ownership without sending headers to an unverified owner. The GitHub Actions workflow `.github/workflows/macos.yml` packages `LimitsTray.app`, ad hoc signs it, and archives `LimitsTray-1.2.0-macOS-universal.zip` via `ditto`.

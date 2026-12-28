@@ -54,7 +54,7 @@ jobs:
           wait "$APP_PID" 2>/dev/null || true
 
           # Archive preserving bundle structure via ditto.
-          VERSION="1.1.2"
+          VERSION="1.2.0"
           ZIP_NAME="LimitsTray-${VERSION}-macOS-universal.zip"
           ditto -c -k --keepParent "$APP_DIR" "dist-macos/${ZIP_NAME}"
           (cd dist-macos && shasum -a 256 "${ZIP_NAME}" > "${ZIP_NAME}.sha256")
@@ -71,8 +71,8 @@ jobs:
         with:
           name: LimitsTray-macOS-universal
           path: |
-            dist-macos/LimitsTray-1.1.2-macOS-universal.zip
-            dist-macos/LimitsTray-1.1.2-macOS-universal.zip.sha256
+            dist-macos/LimitsTray-1.2.0-macOS-universal.zip
+            dist-macos/LimitsTray-1.2.0-macOS-universal.zip.sha256
 
   release:
     needs: build
