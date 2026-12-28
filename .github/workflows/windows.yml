@@ -19,3 +19,31 @@ jobs:
         with:
           name: LimitsTray-win-x64
           path: dist/LimitsTray.exe
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.3.0' && github.repository == 'akridiy/LimitsTray'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: LimitsTray-win-x64
+          path: release-assets
+      - name: Verify and publish Windows 1.3.0
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Get-Item release-assets/LimitsTray.exe
+          if ($exe.VersionInfo.ProductVersion -ne '1.3.0') { throw 'Unexpected executable version' }
+          $sha = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Path release-assets/LimitsTray.exe.sha256 -Value "$sha  LimitsTray.exe" -Encoding ascii
+          gh release view v1.3.0 --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) { throw 'Release already exists; refusing to overwrite' }
+          $notes = 'Live Codex quotas via the local read-only CLI, explicit stale/unknown data, rate-of-consumption forecast, and hover refresh. Built and self-tested on GitHub Actions. SHA-256: ' + $sha
+          gh release create v1.3.0 release-assets/LimitsTray.exe release-assets/LimitsTray.exe.sha256 --repo $env:GITHUB_REPOSITORY --verify-tag --title 'LimitsTray 1.3.0 for Windows' --notes $notes --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }

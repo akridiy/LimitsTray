@@ -1,3 +1,4 @@
+import CoreFoundation
 import Darwin
 import Foundation
 
@@ -370,9 +371,7 @@ public enum CodexLive {
 
     private static func isBool(_ value: Any?) -> Bool {
         guard let value = value else { return false }
-        if value is Bool { return true }
-        let num = value as AnyObject
-        return CFGetTypeID(num) == CFBooleanGetTypeID()
+        return CFGetTypeID(value as AnyObject) == CFBooleanGetTypeID()
     }
 
     private static func numberValue(_ any: Any?) -> Double? {

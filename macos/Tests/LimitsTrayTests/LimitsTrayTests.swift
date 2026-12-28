@@ -236,6 +236,23 @@ final class LimitsTrayTests: XCTestCase {
         XCTAssertNil(CodexLive.parseRateLimitsResult(emptyWindows, observedAt: observed))
     }
 
+    func testCodexLiveJSONSerializationZeroOneAndBool() throws {
+        let observed = Date(timeIntervalSince1970: 1_772_359_200)
+        let cases: [(json: String, expectedLeft: Double?)] = [
+            (#"{"rateLimits":{"limitId":"codex","primary":{"usedPercent":0,"windowDurationMins":300}}}"#, 100),
+            (#"{"rateLimits":{"limitId":"codex","primary":{"usedPercent":1,"windowDurationMins":300}}}"#, 99),
+            (#"{"rateLimits":{"limitId":"codex","primary":{"usedPercent":100,"windowDurationMins":300}}}"#, 0),
+            (#"{"rateLimits":{"limitId":"codex","primary":{"usedPercent":true,"windowDurationMins":300}}}"#, nil)
+        ]
+
+        for testCase in cases {
+            let obj = try JSONSerialization.jsonObject(with: Data(testCase.json.utf8))
+            let snapshot = try XCTUnwrap(CodexLive.parseRateLimitsResult(obj, observedAt: observed), testCase.json)
+            XCTAssertEqual(snapshot.rows.count, 1, testCase.json)
+            XCTAssertEqual(snapshot.rows[0].left, testCase.expectedLeft, testCase.json)
+        }
+    }
+
     func testCodexLiveMatchingErrorAndCoordinator() throws {
         let lines = [
             "",
