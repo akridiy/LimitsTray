@@ -163,15 +163,25 @@ static class Program
         using var poll = new System.Windows.Forms.Timer { Interval = 30000 };
         using var hide = new System.Windows.Forms.Timer { Interval = 100 };
         Point anchor = default;
+        bool refreshing = false;
         async void Update(object? sender, EventArgs e)
         {
+            if (refreshing) return;
+            refreshing = true;
             poll.Stop();
-            await Refresh(tip);
-            if (tip.Visible) PositionTip();
-            var old = tray.Icon;
-            tray.Icon = Ring(tip.Codex);
-            old?.Dispose();
-            poll.Start();
+            try
+            {
+                await Refresh(tip);
+                if (tip.Visible) PositionTip();
+                var old = tray.Icon;
+                tray.Icon = Ring(tip.Codex);
+                old?.Dispose();
+            }
+            finally
+            {
+                refreshing = false;
+                poll.Start();
+            }
         }
         var settings = new ToolStripMenuItem("Настройки");
         menu.Items.Add(settings);
@@ -229,6 +239,7 @@ static class Program
             PositionTip();
             tip.Show();
             hide.Start();
+            Update(tray, EventArgs.Empty);
         };
         hide.Tick += (_, _) =>
         {
