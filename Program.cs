@@ -6,6 +6,14 @@ sealed class Tip : Form
 {
     public Snapshot? Codex, Anti;
     public readonly Settings Options = Settings.Load();
+    public ResetNews? News;
+    public bool NewsFailed;
+    Rectangle source;
+    public static void OpenSource()
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ResetNews.Site) { UseShellExecute = true }); }
+        catch (System.ComponentModel.Win32Exception) { MessageBox.Show(ResetNews.Site, "LimitsTray"); }
+    }
     Snapshot? filtered;
     public bool Offline, Loading = true;
     const int WidthDip = 414;
@@ -17,12 +25,14 @@ sealed class Tip : Form
         DoubleBuffered = true;
         BackColor = Color.FromArgb(43, 46, 45);
         AutoScaleMode = AutoScaleMode.None;
+        MouseMove += (_, e) => Cursor = source.Contains(e.Location) ? Cursors.Hand : Cursors.Default;
+        MouseClick += (_, e) => { if (e.Button == MouseButtons.Left && source.Contains(e.Location)) OpenSource(); };
         ResizeTip();
     }
     protected override bool ShowWithoutActivation => true;
     protected override CreateParams CreateParams
     {
-        get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80 | 0x20; return p; }
+        get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80; return p; }
     }
     public void ResizeTip()
     {
@@ -30,7 +40,14 @@ sealed class Tip : Form
         int count = Math.Max(1, Codex?.Rows.Length ?? 0) + (filtered?.Rows.Length ?? 1);
         int padding = filtered?.Rows.Length == 0 ? 46 : 90;
         float scale = DeviceDpi / 96f;
-        ClientSize = Size.Round(new SizeF(WidthDip * scale, (padding + count * 32) * scale));
+        int height = padding + count * 32;
+        source = Rectangle.Empty;
+        if (Options.ResetNews)
+        {
+            source = Rectangle.Round(new RectangleF(267 * scale, (height + 14) * scale, 133 * scale, 30 * scale));
+            height += News == null ? 76 : 140;
+        }
+        ClientSize = Size.Round(new SizeF(WidthDip * scale, height * scale));
         int radius = (int)(16 * scale);
         using var shape = new GraphicsPath();
         shape.AddRoundedRectangle(ClientRectangle, new Size(radius, radius));
@@ -79,11 +96,38 @@ sealed class Tip : Form
             }
         }
         Section("Codex", Codex, false);
-        if (filtered?.Rows.Length == 0) return;
         using var pen = new Pen(Color.FromArgb(74, 79, 77));
+        if (filtered?.Rows.Length != 0)
+        {
+            g.DrawLine(pen, 16, y + 7, 398, y + 7);
+            y += 14;
+            Section("Antigravity", filtered, Offline);
+        }
+        if (!Options.ResetNews) return;
         g.DrawLine(pen, 16, y + 7, 398, y + 7);
         y += 14;
-        Section("Antigravity", filtered, Offline);
+        Write("Бонусные сбросы Codex", 14, 250, white, true);
+        using var link = new SolidBrush(Color.FromArgb(147, 222, 209));
+        using var underline = new Font(font, FontStyle.Underline);
+        format.Alignment = StringAlignment.Far;
+        g.DrawString("codex-reset.com", underline, link, new RectangleF(267, y, 133, 30), format);
+        y += 30;
+        if (News is not { } news)
+        {
+            Write(NewsFailed ? "Источник недоступен" : "Загрузка прогноза…", 14, 386, muted);
+            return;
+        }
+        bool stale = NewsFailed || !news.Fresh(now);
+        Write(stale ? "Кэш" : news.Active(now) ? "Возможный сброс" : "Анонсы", 14, 151, muted);
+        Write(stale ? $"Данные за {news.Updated.LocalDateTime:dd.MM HH:mm}" : news.Schedule(now),
+            165, 235, stale || news.Active(now) ? low : white, false, true);
+        y += 32;
+        Write("Прогноз", 14, 140, muted);
+        Write(stale ? "Нет свежих данных" : $"24 ч   {news.Day}%      ·      48 ч   {news.TwoDays}%",
+            140, 260, white, true, true);
+        y += 32;
+        Write("Последний сброс", 14, 210, muted);
+        Write(news.Last?.LocalDateTime.ToString("dd.MM HH:mm") ?? "Нет данных", 220, 180, white, false, true);
     }
 }
 
@@ -140,6 +184,18 @@ static class Program
     static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        if (args.Contains("--check-resets"))
+        {
+            using var previewTip = new Tip { Options = { ResetNews = true } };
+            try { previewTip.News = ResetNews.Fetch(default).GetAwaiter().GetResult(); }
+            catch (Exception) { previewTip.NewsFailed = true; Environment.ExitCode = 1; }
+            previewTip.Loading = false;
+            previewTip.ResizeTip();
+            using var image = new Bitmap(previewTip.Width, previewTip.Height);
+            previewTip.DrawToBitmap(image, previewTip.ClientRectangle);
+            image.Save("resets.png");
+            return;
+        }
         using var mutex = new Mutex(true, @"Local\LimitsTray.App", out var first);
         if (!first && args.Length == 0) return;
         if (args.Contains("--test")) { Check.Run(); return; }
@@ -189,6 +245,50 @@ static class Program
         settings.DropDownItems.Add(startup);
         startup.Click += (_, _) => Settings.UpdateStartup(startup, true);
         var options = tip.Options;
+        using var newsTimer = new System.Windows.Forms.Timer { Interval = 30000 };
+        CancellationTokenSource? pending = null;
+        async void CheckNews(object? sender, EventArgs e)
+        {
+            if (!options.ResetNews || pending != null || DateTimeOffset.UtcNow < ResetNews.NextCheck) return;
+            using var request = new CancellationTokenSource();
+            pending = request;
+            try
+            {
+                var next = await ResetNews.Fetch(request.Token);
+                if (request.IsCancellationRequested) return;
+                string? notice = next.Notification(tip.News, DateTimeOffset.Now);
+                tip.News = next;
+                tip.NewsFailed = false;
+                if (notice != null)
+                    tray.ShowBalloonTip(10000, "Codex · codex-reset.com", notice, ToolTipIcon.Info);
+            }
+            catch (Exception)
+            {
+                if (request.IsCancellationRequested) return;
+                tip.NewsFailed = true;
+            }
+            finally { pending = null; }
+            tip.ResizeTip();
+            if (tip.Visible) PositionTip();
+        }
+        newsTimer.Tick += CheckNews;
+        tray.BalloonTipClicked += (_, _) => Tip.OpenSource();
+        var news = new ToolStripMenuItem("Сбросы Codex и уведомления (codex-reset.com)")
+            { CheckOnClick = true, Checked = options.ResetNews };
+        news.Click += (_, _) =>
+        {
+            options.ResetNews = news.Checked;
+            options.Save();
+            newsTimer.Enabled = options.ResetNews;
+            if (!options.ResetNews)
+            {
+                if (pending != null) tip.NewsFailed = true;
+                pending?.Cancel();
+            }
+            else CheckNews(null, EventArgs.Empty);
+            tip.ResizeTip();
+        };
+        settings.DropDownItems.Add(news);
         var empty = new ToolStripMenuItem("Скрывать модели без данных")
             { Checked = options.HideEmpty, CheckOnClick = true };
         empty.Click += (_, _) =>
@@ -204,7 +304,7 @@ static class Program
         {
             Settings.UpdateStartup(startup, false);
             var items = settings.DropDownItems;
-            while (items.Count > 4) items[4].Dispose();
+            while (items.Count > 5) items[5].Dispose();
             foreach (var row in tip.Anti?.Rows ?? [])
             {
                 var item = new ToolStripMenuItem(row.Name.Replace("&", "&&"))
@@ -241,17 +341,24 @@ static class Program
             hide.Start();
             Update(tray, EventArgs.Empty);
         };
+        int outside = 0;
         hide.Tick += (_, _) =>
         {
             var p = Cursor.Position;
-            if (Math.Abs(p.X - anchor.X) > tip.DeviceDpi / 7 || Math.Abs(p.Y - anchor.Y) > tip.DeviceDpi / 7)
+            bool nearIcon = Math.Abs(p.X - anchor.X) <= tip.DeviceDpi / 7 && Math.Abs(p.Y - anchor.Y) <= tip.DeviceDpi / 7;
+            if (nearIcon || (options.ResetNews && tip.Bounds.Contains(p))) outside = 0;
+            else if (!options.ResetNews || ++outside >= 4)
             {
+                outside = 0;
                 hide.Stop(); tip.Hide();
             }
         };
         poll.Tick += Update;
         Update(null, EventArgs.Empty);
+        newsTimer.Enabled = options.ResetNews;
+        CheckNews(null, EventArgs.Empty);
         Application.Run();
+        pending?.Cancel();
         tray.Visible = false;
         tray.Icon?.Dispose();
     }

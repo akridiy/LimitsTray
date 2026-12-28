@@ -14,6 +14,16 @@ The widget shows the last known values immediately, then checks for updates. It 
 
 The interface is in Russian. In Settings, you can start the widget at sign-in, hide models with no quota data, or choose which Antigravity models to display. Startup is off by default.
 
+## Optional Codex reset alerts
+
+In Settings, check the item ending in **(codex-reset.com)** to enable Windows notifications and a separate section in the tooltip. This feature is off by default. [Data: codex-reset.com](https://codex-reset.com/).
+
+- A watch indicates a possible bonus reset. Times are local. Forecasts for the next 24 and 48 hours are estimates, not personal reset times.
+- The last reported reset may apply only to some accounts. Check your own quota above. The first successful check sets a baseline. Later announcements and confirmations can trigger notifications.
+- Click the source link or a notification to open the tracker. If data is stale, the widget hides the forecast.
+
+While enabled, the widget requests the public forecast over HTTPS every 15 minutes. The provider sees your IP address and the app version. The request contains no account details, tokens, logs, or personal quotas. Turning this option off stops the requests. Running the optional diagnostic command `--check-resets` explicitly requests one forecast and writes `resets.png`.
+
 ## Data and privacy
 
 - **Codex** — LimitsTray reads quota events from the local session logs. It checks the last megabyte of each of the 20 most recently modified files. Values can stay unchanged until Codex records another event.

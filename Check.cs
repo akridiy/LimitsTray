@@ -5,6 +5,7 @@ static class Check
     public static void Run()
     {
         CheckConnection().GetAwaiter().GetResult();
+        CheckResetNews();
         var s = Sources.ParseCodex("""
         {"type":"event_msg","timestamp":"2026-01-01T00:00:00Z","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":4,"window_minutes":300,"resets_at":1767229200},"secondary":{"used_percent":1,"window_minutes":10080}}}}
         """)!;
@@ -31,6 +32,26 @@ static class Check
         if (!limits.Select(l => l.Name).SequenceEqual(["Gemini · 5 часов", "Gemini · Сутки", "Gemini · Неделя", "Claude"])
             || limits[0].Left != 100 || limits[2].Left != 19 || Sources.Quotas([], models).Length != 2)
             throw new Exception("Shared quota windows");
+    }
+
+    static void CheckResetNews()
+    {
+        if (new Settings().ResetNews) throw new Exception("External updates must be opt-in");
+        var news = ResetNews.Parse("""
+        {"updated_at":"2026-03-01T10:00:00Z","last_reset_at":"2026-02-28T10:00:00Z",
+         "probabilities":{"rounded_24h":11,"rounded_48h":20},
+         "latest_alert":{"kind":"watch","state":"active","window":{
+           "start_at":"2026-03-01T11:00:00Z","end_at":"2026-03-01T12:00:00Z"}}}
+        """);
+        var now = news.Updated;
+        var before = news with { Updated = now.AddMinutes(-15), Watch = false };
+        var confirmed = news with { Updated = now.AddMinutes(15), Watch = false, Last = now.AddMinutes(10) };
+        if (news.Day != 11 || news.TwoDays != 20 || news.Notification(null, now) != null ||
+            news.Notification(before, now) == null || news.Notification(news, now) != null ||
+            news.Notification(before, now.AddHours(3)) != null || news.Active(now.AddHours(2)) ||
+            confirmed.Notification(news, confirmed.Updated) == null ||
+            confirmed.Notification(confirmed, confirmed.Updated) != null)
+            throw new Exception("Reset alerts");
     }
 
     static async Task CheckConnection()
