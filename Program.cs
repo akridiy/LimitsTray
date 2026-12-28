@@ -59,16 +59,11 @@ sealed class Tip : Form
         Region = new Region(shape);
         Invalidate();
     }
-    public static bool IsDarkTheme(string? mode = null) => mode switch
-    {
-        "dark" => true,
-        "light" => false,
-        _ => Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 0) is not 1
-    };
+    public static bool IsDarkTheme(string? mode = null) => mode != "light";
     protected override void OnPaint(PaintEventArgs e)
     {
         bool dark = IsDarkTheme(Options.Theme);
-        BackColor = dark ? Color.FromArgb(30, 33, 32) : Color.FromArgb(236, 239, 237);
+        BackColor = dark ? Color.FromArgb(11, 12, 14) : Color.FromArgb(242, 243, 245);
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
@@ -83,19 +78,19 @@ sealed class Tip : Form
         using var bold = new Font("Segoe UI Semibold", 13.5f, FontStyle.Regular, GraphicsUnit.Pixel);
         using var linkFont = new Font("Segoe UI", 12f, FontStyle.Underline, GraphicsUnit.Pixel);
 
-        using var cardBrush = new SolidBrush(dark ? Color.FromArgb(43, 47, 45) : Color.FromArgb(255, 255, 255));
-        using var cardBorder = new Pen(dark ? Color.FromArgb(58, 64, 61) : Color.FromArgb(213, 221, 217), 1f);
-        using var innerLine = new Pen(dark ? Color.FromArgb(56, 61, 59) : Color.FromArgb(226, 232, 229), 1f);
-        using var trackBrush = new SolidBrush(dark ? Color.FromArgb(58, 64, 61) : Color.FromArgb(226, 232, 229));
-        using var okBarBrush = new SolidBrush(dark ? Color.FromArgb(147, 222, 209) : Color.FromArgb(27, 138, 122));
-        using var lowBarBrush = new SolidBrush(dark ? Color.FromArgb(255, 199, 126) : Color.FromArgb(201, 110, 12));
+        using var cardBrush = new SolidBrush(dark ? Color.FromArgb(20, 21, 23) : Color.FromArgb(255, 255, 255));
+        using var cardBorder = new Pen(dark ? Color.FromArgb(38, 40, 44) : Color.FromArgb(220, 223, 228), 1f);
+        using var innerLine = new Pen(dark ? Color.FromArgb(35, 37, 41) : Color.FromArgb(230, 232, 236), 1f);
+        using var trackBrush = new SolidBrush(dark ? Color.FromArgb(35, 37, 41) : Color.FromArgb(230, 232, 236));
+        using var okBarBrush = new SolidBrush(dark ? Color.FromArgb(123, 215, 200) : Color.FromArgb(24, 134, 118));
+        using var lowBarBrush = new SolidBrush(dark ? Color.FromArgb(245, 185, 113) : Color.FromArgb(201, 110, 12));
 
-        using var white = new SolidBrush(dark ? Color.FromArgb(244, 246, 245) : Color.FromArgb(26, 31, 29));
-        using var softWhite = new SolidBrush(dark ? Color.FromArgb(221, 227, 225) : Color.FromArgb(50, 59, 56));
-        using var muted = new SolidBrush(dark ? Color.FromArgb(174, 184, 181) : Color.FromArgb(91, 102, 98));
-        using var dim = new SolidBrush(dark ? Color.FromArgb(133, 145, 141) : Color.FromArgb(113, 125, 120));
-        using var low = new SolidBrush(dark ? Color.FromArgb(255, 199, 126) : Color.FromArgb(181, 94, 4));
-        using var link = new SolidBrush(dark ? Color.FromArgb(147, 222, 209) : Color.FromArgb(18, 116, 103));
+        using var white = new SolidBrush(dark ? Color.FromArgb(242, 243, 245) : Color.FromArgb(18, 20, 23));
+        using var softWhite = new SolidBrush(dark ? Color.FromArgb(210, 213, 218) : Color.FromArgb(46, 50, 56));
+        using var muted = new SolidBrush(dark ? Color.FromArgb(142, 146, 153) : Color.FromArgb(95, 100, 108));
+        using var dim = new SolidBrush(dark ? Color.FromArgb(104, 108, 115) : Color.FromArgb(120, 125, 133));
+        using var low = new SolidBrush(dark ? Color.FromArgb(245, 185, 113) : Color.FromArgb(181, 94, 4));
+        using var link = new SolidBrush(dark ? Color.FromArgb(123, 215, 200) : Color.FromArgb(16, 112, 99));
 
         using var format = new StringFormat
         {
@@ -403,14 +398,13 @@ static class Program
         var themeMenu = new ToolStripMenuItem("Тема");
         var themeChoices = new (string Label, string Value)[]
         {
-            ("Системная", "system"),
             ("Тёмная", "dark"),
             ("Светлая", "light")
         };
         var themeItems = new List<(ToolStripMenuItem Item, string Value)>();
         foreach (var (label, value) in themeChoices)
         {
-            var tItem = new ToolStripMenuItem(label) { Checked = options.Theme == value };
+            var tItem = new ToolStripMenuItem(label) { Checked = Tip.IsDarkTheme(options.Theme) == (value == "dark") };
             tItem.Click += (_, _) =>
             {
                 options.Theme = value;
@@ -430,7 +424,7 @@ static class Program
         settings.DropDownOpening += (_, _) =>
         {
             Settings.UpdateStartup(startup, false);
-            foreach (var entry in themeItems) entry.Item.Checked = entry.Value == options.Theme;
+            foreach (var entry in themeItems) entry.Item.Checked = Tip.IsDarkTheme(options.Theme) == (entry.Value == "dark");
             var items = settings.DropDownItems;
             while (items.Count > 6) items[6].Dispose();
             foreach (var row in tip.Anti?.Rows ?? [])

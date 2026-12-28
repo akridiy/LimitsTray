@@ -157,11 +157,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
         let themeParent = NSMenuItem(title: "Тема", action: nil, keyEquivalent: "")
         let themeSubmenu = NSMenu()
-        for (label, value) in [("Системная", "system"), ("Тёмная", "dark"), ("Светлая", "light")] {
+        for (label, value) in [("Тёмная", "dark"), ("Светлая", "light")] {
             let item = NSMenuItem(title: label, action: #selector(selectTheme(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = value
-            item.state = options.theme == value ? .on : .off
+            item.state = (options.theme != "light") == (value == "dark") ? .on : .off
             themeItems[value] = item
             themeSubmenu.addItem(item)
         }
@@ -243,7 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     private func rebuildModelMenuItems() {
         for (value, item) in themeItems {
-            item.state = options.theme == value ? .on : .off
+            item.state = (options.theme != "light") == (value == "dark") ? .on : .off
         }
         while settingsMenu.numberOfItems > 6 {
             settingsMenu.removeItem(at: 6)

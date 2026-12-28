@@ -6,7 +6,7 @@ public final class Settings: Codable {
     public var theme: String
     public var hidden: Set<String>
 
-    public init(hideEmpty: Bool = true, resetNews: Bool = false, theme: String = "system", hidden: Set<String> = []) {
+    public init(hideEmpty: Bool = true, resetNews: Bool = false, theme: String = "dark", hidden: Set<String> = []) {
         self.hideEmpty = hideEmpty
         self.resetNews = resetNews
         self.theme = theme
@@ -21,7 +21,7 @@ public final class Settings: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.hideEmpty = try container.decodeIfPresent(Bool.self, forKey: .hideEmpty) ?? true
         self.resetNews = try container.decodeIfPresent(Bool.self, forKey: .resetNews) ?? false
-        self.theme = try container.decodeIfPresent(String.self, forKey: .theme) ?? "system"
+        self.theme = try container.decodeIfPresent(String.self, forKey: .theme) ?? "dark"
         self.hidden = try container.decodeIfPresent(Set<String>.self, forKey: .hidden) ?? []
     }
 

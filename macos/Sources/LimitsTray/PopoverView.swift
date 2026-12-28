@@ -103,23 +103,18 @@ final class PopoverView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let now = Date()
-        let isDark: Bool
-        switch options.theme {
-        case "dark": isDark = true
-        case "light": isDark = false
-        default: isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        }
+        let isDark = options.theme != "light"
 
         let outerPath = NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14)
         (isDark
-            ? NSColor(srgbRed: 30/255, green: 33/255, blue: 32/255, alpha: 0.96)
-            : NSColor(srgbRed: 236/255, green: 239/255, blue: 237/255, alpha: 0.97)
+            ? NSColor(srgbRed: 11/255, green: 12/255, blue: 14/255, alpha: 0.98)
+            : NSColor(srgbRed: 242/255, green: 243/255, blue: 245/255, alpha: 0.98)
         ).setFill()
         outerPath.fill()
 
         (isDark
-            ? NSColor(srgbRed: 60/255, green: 66/255, blue: 63/255, alpha: 0.85)
-            : NSColor(srgbRed: 205/255, green: 214/255, blue: 210/255, alpha: 0.9)
+            ? NSColor(srgbRed: 40/255, green: 42/255, blue: 46/255, alpha: 0.95)
+            : NSColor(srgbRed: 215/255, green: 218/255, blue: 223/255, alpha: 0.95)
         ).setStroke()
         outerPath.lineWidth = 1
         outerPath.stroke()
@@ -132,42 +127,42 @@ final class PopoverView: NSView {
         let colFont = NSFont.systemFont(ofSize: 10.5, weight: .regular)
 
         let cardFill = isDark
-            ? NSColor(srgbRed: 43/255, green: 47/255, blue: 45/255, alpha: 1)
+            ? NSColor(srgbRed: 20/255, green: 21/255, blue: 23/255, alpha: 1)
             : NSColor(srgbRed: 255/255, green: 255/255, blue: 255/255, alpha: 1)
         let cardStroke = isDark
-            ? NSColor(srgbRed: 58/255, green: 64/255, blue: 61/255, alpha: 1)
-            : NSColor(srgbRed: 213/255, green: 221/255, blue: 217/255, alpha: 1)
+            ? NSColor(srgbRed: 38/255, green: 40/255, blue: 44/255, alpha: 1)
+            : NSColor(srgbRed: 220/255, green: 223/255, blue: 228/255, alpha: 1)
         let dividerColor = isDark
-            ? NSColor(srgbRed: 56/255, green: 61/255, blue: 59/255, alpha: 1)
-            : NSColor(srgbRed: 226/255, green: 232/255, blue: 229/255, alpha: 1)
+            ? NSColor(srgbRed: 35/255, green: 37/255, blue: 41/255, alpha: 1)
+            : NSColor(srgbRed: 230/255, green: 232/255, blue: 236/255, alpha: 1)
         let trackColor = isDark
-            ? NSColor(srgbRed: 58/255, green: 64/255, blue: 61/255, alpha: 1)
-            : NSColor(srgbRed: 226/255, green: 232/255, blue: 229/255, alpha: 1)
+            ? NSColor(srgbRed: 35/255, green: 37/255, blue: 41/255, alpha: 1)
+            : NSColor(srgbRed: 230/255, green: 232/255, blue: 236/255, alpha: 1)
         let okBarColor = isDark
-            ? NSColor(srgbRed: 147/255, green: 222/255, blue: 209/255, alpha: 1)
-            : NSColor(srgbRed: 27/255, green: 138/255, blue: 122/255, alpha: 1)
+            ? NSColor(srgbRed: 123/255, green: 215/255, blue: 200/255, alpha: 1)
+            : NSColor(srgbRed: 24/255, green: 134/255, blue: 118/255, alpha: 1)
         let lowBarColor = isDark
-            ? NSColor(srgbRed: 255/255, green: 199/255, blue: 126/255, alpha: 1)
+            ? NSColor(srgbRed: 245/255, green: 185/255, blue: 113/255, alpha: 1)
             : NSColor(srgbRed: 201/255, green: 110/255, blue: 12/255, alpha: 1)
 
         let white = isDark
-            ? NSColor(srgbRed: 244/255, green: 246/255, blue: 245/255, alpha: 1)
-            : NSColor(srgbRed: 26/255, green: 31/255, blue: 29/255, alpha: 1)
+            ? NSColor(srgbRed: 242/255, green: 243/255, blue: 245/255, alpha: 1)
+            : NSColor(srgbRed: 18/255, green: 20/255, blue: 23/255, alpha: 1)
         let softWhite = isDark
-            ? NSColor(srgbRed: 221/255, green: 227/255, blue: 225/255, alpha: 1)
-            : NSColor(srgbRed: 50/255, green: 59/255, blue: 56/255, alpha: 1)
+            ? NSColor(srgbRed: 210/255, green: 213/255, blue: 218/255, alpha: 1)
+            : NSColor(srgbRed: 46/255, green: 50/255, blue: 56/255, alpha: 1)
         let muted = isDark
-            ? NSColor(srgbRed: 174/255, green: 184/255, blue: 181/255, alpha: 1)
-            : NSColor(srgbRed: 91/255, green: 102/255, blue: 98/255, alpha: 1)
+            ? NSColor(srgbRed: 142/255, green: 146/255, blue: 153/255, alpha: 1)
+            : NSColor(srgbRed: 95/255, green: 100/255, blue: 108/255, alpha: 1)
         let dim = isDark
-            ? NSColor(srgbRed: 133/255, green: 145/255, blue: 141/255, alpha: 1)
-            : NSColor(srgbRed: 113/255, green: 125/255, blue: 120/255, alpha: 1)
+            ? NSColor(srgbRed: 104/255, green: 108/255, blue: 115/255, alpha: 1)
+            : NSColor(srgbRed: 120/255, green: 125/255, blue: 133/255, alpha: 1)
         let low = isDark
-            ? NSColor(srgbRed: 255/255, green: 199/255, blue: 126/255, alpha: 1)
+            ? NSColor(srgbRed: 245/255, green: 185/255, blue: 113/255, alpha: 1)
             : NSColor(srgbRed: 181/255, green: 94/255, blue: 4/255, alpha: 1)
         let linkColor = isDark
-            ? NSColor(srgbRed: 147/255, green: 222/255, blue: 209/255, alpha: 1)
-            : NSColor(srgbRed: 18/255, green: 116/255, blue: 103/255, alpha: 1)
+            ? NSColor(srgbRed: 123/255, green: 215/255, blue: 200/255, alpha: 1)
+            : NSColor(srgbRed: 16/255, green: 112/255, blue: 99/255, alpha: 1)
 
         let cardW = Self.panelWidth - Self.outerPad * 2
         let leftX = Self.outerPad + Self.cardPadX
