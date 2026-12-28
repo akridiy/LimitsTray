@@ -35,7 +35,7 @@ sealed class Tip : Form
     {
         get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80; return p; }
     }
-    const int OuterPad = 10, CardGap = 10, CardPadX = 14, BaseRowHeight = 38, ForecastExtraHeight = 34;
+    const int OuterPad = 10, CardGap = 10, CardPadX = 14, BaseRowHeight = 38, ForecastExtraHeight = 18;
     int RowHeight(Limit r) => BaseRowHeight + (Options.ShowForecast && r.Left != null ? ForecastExtraHeight : 0);
     int QuotaCardHeight(Snapshot? data) => data == null ? 70 : 66 + data.Rows.Sum(RowHeight);
     int NewsCardHeight => News == null ? 72 : 132;
@@ -93,10 +93,6 @@ sealed class Tip : Form
         using var dim = new SolidBrush(dark ? Color.FromArgb(104, 108, 115) : Color.FromArgb(120, 125, 133));
         using var low = new SolidBrush(dark ? Color.FromArgb(245, 185, 113) : Color.FromArgb(181, 94, 4));
         using var link = new SolidBrush(dark ? Color.FromArgb(123, 215, 200) : Color.FromArgb(16, 112, 99));
-        using var okDot = new SolidBrush(dark ? Color.FromArgb(118, 214, 152) : Color.FromArgb(24, 134, 118));
-        using var warnDot = new SolidBrush(dark ? Color.FromArgb(245, 203, 92) : Color.FromArgb(181, 118, 0));
-        using var critDot = new SolidBrush(dark ? Color.FromArgb(242, 119, 119) : Color.FromArgb(196, 49, 49));
-        using var unkDot = new SolidBrush(dark ? Color.FromArgb(158, 166, 163) : Color.FromArgb(120, 125, 133));
 
         using var format = new StringFormat
         {
@@ -191,22 +187,10 @@ sealed class Tip : Form
                 if (Options.ShowForecast && r.Left != null)
                 {
                     bool disconnected = offline || failed || data.Source != SourceKind.Live || data.IsStale(now);
-                    var forecast = disconnected && !expired
-                        ? new BurnForecast(BurnStatus.Unknown, null, null, null, null, false, null, null,
-                            data.Source == SourceKind.FallbackLogs ? "Данные из логов" : "Данные устарели",
-                            "Нет live-данных")
-                        : History.Evaluate(sourceKey, r, now);
-                    var dot = forecast.Status switch
-                    {
-                        BurnStatus.Ok => okDot,
-                        BurnStatus.Warning => warnDot,
-                        BurnStatus.Critical => critDot,
-                        _ => unkDot
-                    };
-                    Text(forecast.Line1, leftX, cy + 33, contentW, 15, metaFont, muted);
-                    g.FillEllipse(dot, leftX, cy + 53, 7, 7);
-                    Text(forecast.Line2, leftX + 12, cy + 49, contentW - 12, 15, metaFont,
-                        forecast.Status == BurnStatus.Critical ? critDot : softWhite);
+                    string line = disconnected && !expired
+                        ? "Прогноз недоступен"
+                        : History.Evaluate(sourceKey, r, now).SimpleText(now);
+                    Text(line, leftX, cy + 33, contentW, 15, metaFont, muted);
                 }
                 cy += RowHeight(r);
             }

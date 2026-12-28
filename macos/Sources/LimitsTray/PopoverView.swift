@@ -7,7 +7,7 @@ final class PopoverView: NSView {
     private static let cardGap: CGFloat = 10
     private static let cardPadX: CGFloat = 14
     private static let baseRowHeight: CGFloat = 38
-    private static let forecastExtraHeight: CGFloat = 34
+    private static let forecastExtraHeight: CGFloat = 18
 
     var codex: Snapshot?
     var anti: Snapshot?
@@ -177,18 +177,6 @@ final class PopoverView: NSView {
         let linkColor = isDark
             ? NSColor(srgbRed: 123/255, green: 215/255, blue: 200/255, alpha: 1)
             : NSColor(srgbRed: 16/255, green: 112/255, blue: 99/255, alpha: 1)
-        let okDotColor = isDark
-            ? NSColor(srgbRed: 118/255, green: 214/255, blue: 152/255, alpha: 1)
-            : NSColor(srgbRed: 24/255, green: 134/255, blue: 118/255, alpha: 1)
-        let warnDotColor = isDark
-            ? NSColor(srgbRed: 245/255, green: 203/255, blue: 92/255, alpha: 1)
-            : NSColor(srgbRed: 181/255, green: 118/255, blue: 0/255, alpha: 1)
-        let critDotColor = isDark
-            ? NSColor(srgbRed: 242/255, green: 119/255, blue: 119/255, alpha: 1)
-            : NSColor(srgbRed: 196/255, green: 49/255, blue: 49/255, alpha: 1)
-        let unkDotColor = isDark
-            ? NSColor(srgbRed: 158/255, green: 166/255, blue: 163/255, alpha: 1)
-            : NSColor(srgbRed: 120/255, green: 125/255, blue: 133/255, alpha: 1)
 
         let cardW = Self.panelWidth - Self.outerPad * 2
         let leftX = Self.outerPad + Self.cardPadX
@@ -301,35 +289,10 @@ final class PopoverView: NSView {
                 drawBar(x: leftX, y: cy + 26, width: contentW, percent: row.left, expired: expired)
                 if options.showForecast && row.left != nil, let history = history {
                     let disconnected = isOffline || failed || data.source != .live || data.isStale(now: now)
-                    let forecast = (disconnected && !expired)
-                        ? BurnForecast(
-                            status: .unknown, ratePerHour: nil, runwayHours: nil,
-                            projectedPct: nil, deficitHours: nil, isVolatile: false,
-                            minRate: nil, maxRate: nil,
-                            line1: data.source == .fallbackLogs ? "Данные из логов" : "Данные устарели",
-                            line2: "Нет live-данных"
-                        )
-                        : history.evaluate(source: sourceKey, row: row, now: now)
-                    let dotColor: NSColor
-                    switch forecast.status {
-                    case .ok: dotColor = okDotColor
-                    case .warning: dotColor = warnDotColor
-                    case .critical: dotColor = critDotColor
-                    case .unknown: dotColor = unkDotColor
-                    }
-                    drawText(forecast.line1, x: leftX, y: cy + 33, width: contentW, height: 15, color: muted, font: metaFont)
-                    let dotRect = NSRect(x: leftX, y: cy + 53, width: 7, height: 7)
-                    dotColor.setFill()
-                    NSBezierPath(ovalIn: dotRect).fill()
-                    drawText(
-                        forecast.line2,
-                        x: leftX + 12,
-                        y: cy + 49,
-                        width: contentW - 12,
-                        height: 15,
-                        color: forecast.status == .critical ? critDotColor : softWhite,
-                        font: metaFont
-                    )
+                    let line = (disconnected && !expired)
+                        ? "Прогноз недоступен"
+                        : history.evaluate(source: sourceKey, row: row, now: now).simpleText(now: now)
+                    drawText(line, x: leftX, y: cy + 33, width: contentW, height: 15, color: muted, font: metaFont)
                 }
                 cy += rowHeight(for: row)
             }

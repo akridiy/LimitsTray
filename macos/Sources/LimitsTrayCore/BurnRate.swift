@@ -64,6 +64,26 @@ public struct BurnForecast: Equatable, Sendable {
         }
     }
 
+    public func simpleText(now: Date, timeZone: TimeZone = .current) -> String {
+        if status == .unknown || isVolatile {
+            return "Прогноз недоступен"
+        }
+
+        if status == .critical {
+            guard let runwayH = runwayHours, runwayH > 0, runwayH.isFinite else {
+                return "Прогноз недоступен"
+            }
+            let exhaustAt = now.addingTimeInterval(runwayH * 3600.0)
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = timeZone
+            formatter.dateFormat = runwayH > 24 ? "dd.MM HH:mm" : "HH:mm"
+            return "Хватит примерно на \(BurnStore.formatDuration(runwayH)) (до \(formatter.string(from: exhaustAt)))"
+        }
+
+        return projectedPct != nil ? "Хватит до сброса" : "Прогноз недоступен"
+    }
+
     public init(
         status: BurnStatus,
         ratePerHour: Double?,

@@ -358,6 +358,25 @@ static class Check
         migrated.ShowForecast = false;
         var offSaved = System.Text.Json.JsonSerializer.Deserialize<Settings>(System.Text.Json.JsonSerializer.Serialize(migrated))!;
         Assert(!offSaved.ShowForecast, "ShowForecast=false persists");
+
+        // Simple single-line Russian forecast presentation (deterministic local timezone).
+        var tzPlus5 = TimeZoneInfo.CreateCustomTimeZone("UTC+05", TimeSpan.FromHours(5), "UTC+05", "UTC+05");
+        var localNow = new DateTimeOffset(2026, 12, 28, 5, 35, 0, TimeSpan.Zero); // 10:35 +05:00
+        var shortRunway = new BurnForecast(BurnStatus.Critical, 6, 3 + 20.0 / 60.0, -5, 0.5, false, 6, 6, "", "");
+        Assert(shortRunway.SimpleText(localNow, tzPlus5) == "Хватит примерно на 3 ч 20 мин (до 13:55)",
+            $"simple short exhaustion: {shortRunway.SimpleText(localNow, tzPlus5)}");
+        var longRunway = new BurnForecast(BurnStatus.Critical, 1, 51, -10, 5, false, 1, 1, "", "");
+        Assert(longRunway.SimpleText(localNow, tzPlus5) == "Хватит примерно на 2 д 3 ч (до 30.12 13:35)",
+            $"simple long exhaustion: {longRunway.SimpleText(localNow, tzPlus5)}");
+        Assert(f2.SimpleText(localNow, tzPlus5) == "Хватит до сброса", "simple lasts until reset (ok)");
+        Assert(fw.SimpleText(localNow, tzPlus5) == "Хватит до сброса", "simple lasts until reset (warning)");
+        Assert(fz.SimpleText(localNow, tzPlus5) == "Хватит до сброса", "simple lasts until reset (zero burn)");
+        Assert(f3.SimpleText(localNow, tzPlus5) == "Прогноз недоступен", "simple unknown");
+        Assert(fast.Evaluate("codex", new("5 часов", 20, t0.AddMinutes(-1)), t0).SimpleText(localNow, tzPlus5) == "Прогноз недоступен", "simple expired");
+        Assert(fast.Evaluate("codex", new("5 часов", null, reset), t0).SimpleText(localNow, tzPlus5) == "Прогноз недоступен", "simple missing");
+        Assert(fast.Evaluate("codex", new("5 часов", 0, reset), t0).SimpleText(localNow, tzPlus5) == "Прогноз недоступен", "simple already zero");
+        var volatileCrit = new BurnForecast(BurnStatus.Critical, 6, 3.0, -5, 0.5, true, 2, 10, "", "");
+        Assert(volatileCrit.SimpleText(localNow, tzPlus5) == "Прогноз недоступен", "simple volatile");
     }
 
     static void CheckResetNews()

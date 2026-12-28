@@ -36,6 +36,26 @@ record BurnForecast(
         BurnStatus.Critical => "🔴",
         _ => "⚪"
     };
+
+    public string SimpleText(DateTimeOffset now, TimeZoneInfo? timeZone = null)
+    {
+        if (Status == BurnStatus.Unknown || Volatile)
+            return "Прогноз недоступен";
+
+        if (Status == BurnStatus.Critical)
+        {
+            if (RunwayHours is not double runwayH || runwayH <= 0 || double.IsNaN(runwayH) || double.IsInfinity(runwayH))
+                return "Прогноз недоступен";
+            var tz = timeZone ?? TimeZoneInfo.Local;
+            var exhaustLocal = TimeZoneInfo.ConvertTime(now.ToUniversalTime().AddHours(runwayH), tz);
+            string when = runwayH > 24
+                ? exhaustLocal.ToString("dd.MM HH:mm", CultureInfo.InvariantCulture)
+                : exhaustLocal.ToString("HH:mm", CultureInfo.InvariantCulture);
+            return $"Хватит примерно на {BurnStore.FormatDuration(runwayH)} (до {when})";
+        }
+
+        return ProjectedPct != null ? "Хватит до сброса" : "Прогноз недоступен";
+    }
 }
 
 static class BurnHistory

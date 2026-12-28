@@ -648,6 +648,47 @@ final class LimitsTrayTests: XCTestCase {
         let legacyJSON = #"{"hideEmpty":true,"resetNews":false,"theme":"dark","hidden":[]}"#
         let migrated = try JSONDecoder().decode(Settings.self, from: Data(legacyJSON.utf8))
         XCTAssertTrue(migrated.showForecast)
+
+        // Simple single-line Russian forecast presentation (deterministic local timezone).
+        let tzPlus5 = TimeZone(secondsFromGMT: 5 * 3600)!
+        let localNow = Date(timeIntervalSince1970: 1_798_436_100) // 2026-12-28T05:35:00Z == 10:35 +05:00
+        let shortRunway = BurnForecast(
+            status: .critical, ratePerHour: 6, runwayHours: 3.0 + 20.0 / 60.0,
+            projectedPct: -5, deficitHours: 0.5, isVolatile: false,
+            minRate: 6, maxRate: 6, line1: "", line2: ""
+        )
+        XCTAssertEqual(shortRunway.simpleText(now: localNow, timeZone: tzPlus5), "Хватит примерно на 3 ч 20 мин (до 13:55)")
+        let longRunway = BurnForecast(
+            status: .critical, ratePerHour: 1, runwayHours: 51,
+            projectedPct: -10, deficitHours: 5, isVolatile: false,
+            minRate: 1, maxRate: 1, line1: "", line2: ""
+        )
+        XCTAssertEqual(longRunway.simpleText(now: localNow, timeZone: tzPlus5), "Хватит примерно на 2 д 3 ч (до 30.12 13:35)")
+        XCTAssertEqual(f2.simpleText(now: localNow, timeZone: tzPlus5), "Хватит до сброса")
+        XCTAssertEqual(fw.simpleText(now: localNow, timeZone: tzPlus5), "Хватит до сброса")
+        XCTAssertEqual(fz.simpleText(now: localNow, timeZone: tzPlus5), "Хватит до сброса")
+        XCTAssertEqual(f3.simpleText(now: localNow, timeZone: tzPlus5), "Прогноз недоступен")
+        XCTAssertEqual(
+            fast.evaluate(source: "codex", row: Limit(name: "5 часов", left: 20, reset: t0.addingTimeInterval(-60)), now: t0)
+                .simpleText(now: localNow, timeZone: tzPlus5),
+            "Прогноз недоступен"
+        )
+        XCTAssertEqual(
+            fast.evaluate(source: "codex", row: Limit(name: "5 часов", left: nil, reset: reset), now: t0)
+                .simpleText(now: localNow, timeZone: tzPlus5),
+            "Прогноз недоступен"
+        )
+        XCTAssertEqual(
+            fast.evaluate(source: "codex", row: Limit(name: "5 часов", left: 0, reset: reset), now: t0)
+                .simpleText(now: localNow, timeZone: tzPlus5),
+            "Прогноз недоступен"
+        )
+        let volatileCrit = BurnForecast(
+            status: .critical, ratePerHour: 6, runwayHours: 3.0,
+            projectedPct: -5, deficitHours: 0.5, isVolatile: true,
+            minRate: 2, maxRate: 10, line1: "", line2: ""
+        )
+        XCTAssertEqual(volatileCrit.simpleText(now: localNow, timeZone: tzPlus5), "Прогноз недоступен")
     }
 }
 
