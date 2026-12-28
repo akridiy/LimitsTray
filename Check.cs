@@ -7,6 +7,7 @@ static class Check
         CheckConnection().GetAwaiter().GetResult();
         CheckResetNews();
         CheckBurnRate();
+        CheckCodexLive().GetAwaiter().GetResult();
         var s = Sources.ParseCodex("""
         {"type":"event_msg","timestamp":"2026-01-01T00:00:00Z","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":4,"window_minutes":300,"resets_at":1767229200},"secondary":{"used_percent":1,"window_minutes":10080}}}}
         """)!;
@@ -38,6 +39,145 @@ static class Check
     static void Assert(bool condition, string message)
     {
         if (!condition) throw new Exception("BurnRate: " + message);
+    }
+
+    static void AssertCodex(bool condition, string message)
+    {
+        if (!condition) throw new Exception("CodexLive: " + message);
+    }
+
+    static async Task CheckCodexLive()
+    {
+        var t0 = new DateTimeOffset(2026, 3, 1, 10, 0, 0, TimeSpan.Zero);
+        long reset5h = t0.AddHours(3).ToUnixTimeSeconds();
+        long reset7d = t0.AddDays(5).ToUnixTimeSeconds();
+
+        // 1. Official RPC request shapes: read-only, no credentials or model turns.
+        var initJson = JsonNode.Parse(CodexLive.BuildInitializeRequest(1))!.AsObject();
+        var notifJson = JsonNode.Parse(CodexLive.BuildInitializedNotification())!.AsObject();
+        var readJson = JsonNode.Parse(CodexLive.BuildRateLimitsReadRequest(2))!.AsObject();
+        AssertCodex(initJson["method"]?.ToString() == "initialize" && (int?)initJson["id"] == 1, "initialize request");
+        AssertCodex(initJson["params"]?["clientInfo"]?["version"]?.ToString() == CodexLive.ClientVersion, "clientInfo version");
+        AssertCodex(notifJson["method"]?.ToString() == "initialized" && notifJson["id"] == null, "initialized notification");
+        AssertCodex(readJson["method"]?.ToString() == "account/rateLimits/read" && (int?)readJson["id"] == 2, "rateLimits read request");
+
+        // 2. 100 => 0, 0 => 100, and 300/10080 window naming.
+        var fullUsed = CodexLive.ParseRateLimitsResult(JsonNode.Parse("""
+        {"rateLimitsByLimitId":{"codex":{"accountId":"acct-1","primary":{"usedPercent":100,"windowDurationMins":300,"resetsAt":R5},"secondary":{"usedPercent":0,"windowDurationMins":10080,"resetsAt":R7}}}}
+        """.Replace("R5", reset5h.ToString()).Replace("R7", reset7d.ToString())), t0);
+        AssertCodex(fullUsed != null && fullUsed.Source == SourceKind.Live, "fullUsed parsed as Live");
+        AssertCodex(fullUsed!.Rows.Length == 2, "fullUsed row count");
+        AssertCodex(fullUsed.Rows[0].Name == "5 часов" && fullUsed.Rows[0].Left == 0 && fullUsed.Rows[0].Percent == "0%", "100 => 0");
+        AssertCodex(fullUsed.Rows[1].Name == "Неделя" && fullUsed.Rows[1].Left == 100 && fullUsed.Rows[1].Percent == "100%", "0 => 100");
+        AssertCodex(fullUsed.Account != null && !fullUsed.Account.Contains("acct-1"), "accountId hashed");
+
+        // 3. missing != 0 (usedPercent omitted with metadata stays null / "—"; completely empty skipped).
+        var missing = CodexLive.ParseRateLimitsResult(JsonNode.Parse("""
+        {"rateLimitsByLimitId":{"codex":{"primary":{"windowDurationMins":300,"resetsAt":R5},"secondary":{}}}}
+        """.Replace("R5", reset5h.ToString())), t0);
+        AssertCodex(missing != null && missing.Rows.Length == 1, "missing keeps metadata row and skips empty");
+        AssertCodex(missing!.Rows[0].Left == null && missing.Rows[0].Percent == "—", "missing != 0");
+
+        // 4. Strict bucket selection: wrong bucket must not fall back to rateLimits.
+        var wrongMap = CodexLive.ParseRateLimitsResult(JsonNode.Parse("""
+        {"rateLimitsByLimitId":{"other":{"primary":{"usedPercent":10,"windowDurationMins":300,"resetsAt":R5}}},"rateLimits":{"primary":{"usedPercent":5,"windowDurationMins":300,"resetsAt":R5}}}
+        """.Replace("R5", reset5h.ToString())), t0);
+        AssertCodex(wrongMap == null, "wrong bucket in map must return null without fallback");
+
+        var wrongLegacy = CodexLive.ParseRateLimitsResult(JsonNode.Parse("""
+        {"rateLimits":{"limitId":"other","primary":{"usedPercent":10,"windowDurationMins":300,"resetsAt":R5}}}
+        """.Replace("R5", reset5h.ToString())), t0);
+        AssertCodex(wrongLegacy == null, "wrong legacy limitId must return null");
+
+        var okLegacy = CodexLive.ParseRateLimitsResult(JsonNode.Parse("""
+        {"rateLimits":{"primary":{"usedPercent":25,"windowDurationMins":300,"resetsAt":R5}}}
+        """.Replace("R5", reset5h.ToString())), t0);
+        AssertCodex(okLegacy != null && okLegacy.Rows[0].Left == 75, "legacy without limitId accepted");
+
+        // 5. Response matching ignores noise, malformed JSON, notifications, and wrong IDs.
+        var streamText = string.Join("\n", [
+            "",
+            "{not-json",
+            """{"method":"notification","params":{}}""",
+            """{"id":99,"result":{"rateLimitsByLimitId":{"codex":{}}}}""",
+            """{"id":2,"result":{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":20,"windowDurationMins":300}}}}}"""
+        ]) + "\n";
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(streamText));
+        using var reader = new StreamReader(stream);
+        var matched = await CodexLive.ReadMatchingResponseAsync(reader, 2, CancellationToken.None).ConfigureAwait(false);
+        AssertCodex(matched != null && (int?)matched["id"] == 2, "matched expected RPC id");
+
+        // 6. Error classification and cmd-shim safety.
+        AssertCodex(CodexLive.ClassifyError(JsonNode.Parse("""{"code":401,"message":"nope"}""")!) == CodexFetchStatus.AuthOrPolicyError, "401 auth error");
+        AssertCodex(CodexLive.ClassifyError(JsonNode.Parse("""{"code":-32000,"message":"Please login again"}""")!) == CodexFetchStatus.AuthOrPolicyError, "login message auth error");
+        AssertCodex(CodexLive.ClassifyError(JsonNode.Parse("""{"code":-32000,"message":"temporary timeout"}""")!) == CodexFetchStatus.TransientError, "transient error");
+        AssertCodex(!CodexLive.IsSafePath(@"C:\tools\codex&calc.cmd"), "reject unsafe &");
+        AssertCodex(!CodexLive.IsSafePath("C:\\tools\\codex\"x.cmd"), "reject unsafe quote");
+        AssertCodex(CodexLive.IsSafePath(@"C:\Program Files\nodejs\codex.exe"), "allow normal path");
+
+        // 7. Stale/failed fallback and burn-rate exclusion of non-live snapshots.
+        AssertCodex(!fullUsed.IsStale(t0), "fresh live snapshot not stale");
+        AssertCodex(fullUsed.IsStale(t0.AddMinutes(31)), "old live snapshot is stale");
+        AssertCodex(fullUsed.IsStale(t0.AddHours(3)), "expired reset snapshot is stale");
+        var logsSnap = fullUsed with { Source = SourceKind.FallbackLogs };
+        var cacheSnap = fullUsed with { Source = SourceKind.Cache };
+        AssertCodex(logsSnap.IsStale(t0) && cacheSnap.IsStale(t0), "logs/cache always stale");
+        var burn = new BurnStore();
+        AssertCodex(!burn.RecordSnapshot("codex", logsSnap), "logs snapshot excluded from burn history");
+        AssertCodex(!burn.RecordSnapshot("codex", cacheSnap), "cache snapshot excluded from burn history");
+        AssertCodex(burn.RecordSnapshot("codex", fullUsed), "live snapshot recorded in burn history");
+
+        // 8. Reset and account separation via official RPC snapshots.
+        var acctB = CodexLive.ParseRateLimitsResult(JsonNode.Parse("""
+        {"rateLimitsByLimitId":{"codex":{"accountId":"acct-2","primary":{"usedPercent":5,"windowDurationMins":300,"resetsAt":R5}}}}
+        """.Replace("R5", reset5h.ToString())), t0.AddMinutes(5))!;
+        AssertCodex(acctB.Account != fullUsed.Account, "different accounts have different hashes");
+        var sepStore = new BurnStore();
+        sepStore.RecordSnapshot("codex", fullUsed with { Rows = [new("5 часов", 80, t0.AddHours(3))] });
+        long ep1 = sepStore.All.First().Epoch;
+        sepStore.RecordSnapshot("codex", acctB);
+        long ep2 = sepStore.All.First().Epoch;
+        AssertCodex(ep2 == ep1 + 1, "account switch starts new epoch");
+        var shiftedReset = CodexLive.ParseRateLimitsResult(JsonNode.Parse("""
+        {"rateLimitsByLimitId":{"codex":{"accountId":"acct-2","primary":{"usedPercent":10,"windowDurationMins":300,"resetsAt":R_SHIFT}}}}
+        """.Replace("R_SHIFT", t0.AddHours(7).ToUnixTimeSeconds().ToString())), t0.AddMinutes(10))!;
+        sepStore.RecordSnapshot("codex", shiftedReset);
+        AssertCodex(sepStore.All.First().Epoch == ep2 + 1, "reset shift starts new epoch");
+
+        // 9. Refresh coalescing / throttling / backoff and ReaderOverride fallback.
+        var coord = new RefreshCoordinator();
+        AssertCodex(coord.ShouldAttemptLive(t0, fromHover: true), "initial hover allowed");
+        coord.MarkLiveAttempt(t0);
+        AssertCodex(!coord.ShouldAttemptLive(t0.AddSeconds(5), fromHover: true), "hover throttled within 10s");
+        AssertCodex(coord.ShouldAttemptLive(t0.AddSeconds(10), fromHover: true), "hover allowed at 10s");
+        AssertCodex(!coord.ShouldAttemptLive(t0.AddSeconds(20), fromHover: false), "background throttled within 25s");
+        AssertCodex(coord.ShouldAttemptLive(t0.AddSeconds(25), fromHover: false), "background allowed at 25s");
+
+        coord.RecordLiveResult(CodexFetchStatus.TransientError, t0);
+        AssertCodex(coord.ConsecutiveFailures == 1, "failure counted");
+        AssertCodex(!coord.ShouldAttemptLive(t0.AddSeconds(14), fromHover: true), "transient backoff blocks");
+        AssertCodex(coord.ShouldAttemptLive(t0.AddSeconds(15), fromHover: true), "transient backoff elapsed");
+        coord.RecordLiveResult(CodexFetchStatus.Ok, t0.AddSeconds(16));
+        AssertCodex(coord.ConsecutiveFailures == 0 && !coord.AuthOrPolicyBlocked, "ok clears backoff");
+
+        coord.RecordLiveResult(CodexFetchStatus.Unavailable, t0.AddSeconds(20));
+        AssertCodex(!coord.ShouldAttemptLive(t0.AddSeconds(139), fromHover: true), "unavailable backoff blocks");
+        AssertCodex(coord.ShouldAttemptLive(t0.AddSeconds(140), fromHover: true), "unavailable backoff elapsed");
+
+        coord.RecordLiveResult(CodexFetchStatus.AuthOrPolicyError, t0.AddSeconds(141));
+        AssertCodex(coord.AuthOrPolicyBlocked && !coord.ShouldAttemptLive(t0.AddHours(10), fromHover: true), "auth blocks live retries");
+
+        var prevOverride = CodexLive.ReaderOverride;
+        try
+        {
+            CodexLive.ReaderOverride = _ => Task.FromResult(new CodexReadResult(CodexFetchStatus.TransientError, null));
+            var res = await CodexLive.ReadAsync().ConfigureAwait(false);
+            AssertCodex(res.Status == CodexFetchStatus.TransientError && res.Snapshot == null, "override transient failure");
+        }
+        finally
+        {
+            CodexLive.ReaderOverride = prevOverride;
+        }
     }
 
     static void CheckBurnRate()
