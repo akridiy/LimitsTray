@@ -3,12 +3,26 @@ import Foundation
 public final class Settings: Codable {
     public var hideEmpty: Bool
     public var resetNews: Bool
+    public var theme: String
     public var hidden: Set<String>
 
-    public init(hideEmpty: Bool = true, resetNews: Bool = false, hidden: Set<String> = []) {
+    public init(hideEmpty: Bool = true, resetNews: Bool = false, theme: String = "system", hidden: Set<String> = []) {
         self.hideEmpty = hideEmpty
         self.resetNews = resetNews
+        self.theme = theme
         self.hidden = hidden
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case hideEmpty, resetNews, theme, hidden
+    }
+
+    public required init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.hideEmpty = try container.decodeIfPresent(Bool.self, forKey: .hideEmpty) ?? true
+        self.resetNews = try container.decodeIfPresent(Bool.self, forKey: .resetNews) ?? false
+        self.theme = try container.decodeIfPresent(String.self, forKey: .theme) ?? "system"
+        self.hidden = try container.decodeIfPresent(Set<String>.self, forKey: .hidden) ?? []
     }
 
     public func shouldShow(_ row: Limit) -> Bool {

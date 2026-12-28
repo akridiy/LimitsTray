@@ -55,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var startupItem: NSMenuItem!
     private var resetNewsItem: NSMenuItem!
     private var hideEmptyItem: NSMenuItem!
+    private var themeItems: [String: NSMenuItem] = [:]
 
     private let options = Settings.load()
     private let newsClient = ResetNewsClient()
@@ -154,6 +155,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         hideEmptyItem.state = options.hideEmpty ? .on : .off
         settingsMenu.addItem(hideEmptyItem)
 
+        let themeParent = NSMenuItem(title: "Тема", action: nil, keyEquivalent: "")
+        let themeSubmenu = NSMenu()
+        for (label, value) in [("Системная", "system"), ("Тёмная", "dark"), ("Светлая", "light")] {
+            let item = NSMenuItem(title: label, action: #selector(selectTheme(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = value
+            item.state = options.theme == value ? .on : .off
+            themeItems[value] = item
+            themeSubmenu.addItem(item)
+        }
+        themeParent.submenu = themeSubmenu
+        settingsMenu.addItem(themeParent)
+
         settingsMenu.addItem(NSMenuItem.separator())
         let header = NSMenuItem(title: "Лимиты Antigravity", action: nil, keyEquivalent: "")
         header.isEnabled = false
@@ -228,8 +242,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     private func rebuildModelMenuItems() {
-        while settingsMenu.numberOfItems > 5 {
-            settingsMenu.removeItem(at: 5)
+        for (value, item) in themeItems {
+            item.state = options.theme == value ? .on : .off
+        }
+        while settingsMenu.numberOfItems > 6 {
+            settingsMenu.removeItem(at: 6)
         }
         for row in popoverView.anti?.rows ?? [] {
             let item = NSMenuItem(title: row.name, action: #selector(toggleModel(_:)), keyEquivalent: "")
@@ -278,6 +295,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         hideEmptyItem.state = options.hideEmpty ? .on : .off
         popoverView.updateLayout()
         if popoverPanel.isVisible { positionPopover() }
+    }
+
+    @objc private func selectTheme(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? String else { return }
+        options.theme = value
+        options.save()
+        for (key, item) in themeItems {
+            item.state = key == value ? .on : .off
+        }
+        popoverView.needsDisplay = true
     }
 
     @objc private func toggleModel(_ sender: NSMenuItem) {

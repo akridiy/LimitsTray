@@ -59,11 +59,15 @@ sealed class Tip : Form
         Region = new Region(shape);
         Invalidate();
     }
-    static bool IsDarkTheme() =>
-        Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 0) is not 1;
+    public static bool IsDarkTheme(string? mode = null) => mode switch
+    {
+        "dark" => true,
+        "light" => false,
+        _ => Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 0) is not 1
+    };
     protected override void OnPaint(PaintEventArgs e)
     {
-        bool dark = IsDarkTheme();
+        bool dark = IsDarkTheme(Options.Theme);
         BackColor = dark ? Color.FromArgb(30, 33, 32) : Color.FromArgb(236, 239, 237);
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -232,12 +236,12 @@ sealed class Tip : Form
 static class Program
 {
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr handle);
-    static Icon Ring(Snapshot? data)
+    static Icon Ring(Snapshot? data, string? theme = null)
     {
         using var bmp = new Bitmap(64, 64);
         using var g = Graphics.FromImage(bmp);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        bool dark = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 0) is not 1;
+        bool dark = Tip.IsDarkTheme(theme);
         var color = dark ? Color.FromArgb(195, 201, 199) : Color.FromArgb(57, 65, 63);
         using var track = new Pen(Color.FromArgb(75, color), 4.6f);
         using var arc = new Pen(color, 4.6f);
@@ -313,7 +317,7 @@ static class Program
             return;
         }
         using var menu = new ContextMenuStrip();
-        using var tray = new NotifyIcon { Icon = Ring(null), ContextMenuStrip = menu, Visible = true };
+        using var tray = new NotifyIcon { Icon = Ring(null, tip.Options.Theme), ContextMenuStrip = menu, Visible = true };
         using var poll = new System.Windows.Forms.Timer { Interval = 30000 };
         using var hide = new System.Windows.Forms.Timer { Interval = 100 };
         Point anchor = default;
@@ -328,7 +332,7 @@ static class Program
                 await Refresh(tip);
                 if (tip.Visible) PositionTip();
                 var old = tray.Icon;
-                tray.Icon = Ring(tip.Codex);
+                tray.Icon = Ring(tip.Codex, tip.Options.Theme);
                 old?.Dispose();
             }
             finally
@@ -396,13 +400,39 @@ static class Program
             tip.ResizeTip();
         };
         settings.DropDownItems.Add(empty);
+        var themeMenu = new ToolStripMenuItem("Тема");
+        var themeChoices = new (string Label, string Value)[]
+        {
+            ("Системная", "system"),
+            ("Тёмная", "dark"),
+            ("Светлая", "light")
+        };
+        var themeItems = new List<(ToolStripMenuItem Item, string Value)>();
+        foreach (var (label, value) in themeChoices)
+        {
+            var tItem = new ToolStripMenuItem(label) { Checked = options.Theme == value };
+            tItem.Click += (_, _) =>
+            {
+                options.Theme = value;
+                options.Save();
+                foreach (var entry in themeItems) entry.Item.Checked = entry.Value == value;
+                var old = tray.Icon;
+                tray.Icon = Ring(tip.Codex, options.Theme);
+                old?.Dispose();
+                tip.Invalidate();
+            };
+            themeItems.Add((tItem, value));
+            themeMenu.DropDownItems.Add(tItem);
+        }
+        settings.DropDownItems.Add(themeMenu);
         settings.DropDownItems.Add(new ToolStripSeparator());
         settings.DropDownItems.Add(new ToolStripMenuItem("Лимиты Antigravity") { Enabled = false });
         settings.DropDownOpening += (_, _) =>
         {
             Settings.UpdateStartup(startup, false);
+            foreach (var entry in themeItems) entry.Item.Checked = entry.Value == options.Theme;
             var items = settings.DropDownItems;
-            while (items.Count > 5) items[5].Dispose();
+            while (items.Count > 6) items[6].Dispose();
             foreach (var row in tip.Anti?.Rows ?? [])
             {
                 var item = new ToolStripMenuItem(row.Name.Replace("&", "&&"))

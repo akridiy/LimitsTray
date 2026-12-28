@@ -103,7 +103,12 @@ final class PopoverView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let now = Date()
-        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let isDark: Bool
+        switch options.theme {
+        case "dark": isDark = true
+        case "light": isDark = false
+        default: isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        }
 
         let outerPath = NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14)
         (isDark
