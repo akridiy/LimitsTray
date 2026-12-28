@@ -11,7 +11,7 @@ public enum ResetNewsError: Error, Equatable {
 public struct ResetNews: Equatable, Sendable {
     public static let siteURL = URL(string: "https://codex-reset.com/")!
     public static let forecastURL = URL(string: "https://codex-reset.com/api/forecast")!
-    public static let userAgent = "LimitsTray/1.1.1 (+https://github.com/akridiy/LimitsTray)"
+    public static let userAgent = "LimitsTray/1.1.2 (+https://github.com/akridiy/LimitsTray)"
     public static let maxResponseBytes = 512 * 1024
     public static let minimumInterval: TimeInterval = 15 * 60
 

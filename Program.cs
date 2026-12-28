@@ -59,11 +59,16 @@ sealed class Tip : Form
         Region = new Region(shape);
         Invalidate();
     }
+    static bool IsDarkTheme() =>
+        Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 0) is not 1;
     protected override void OnPaint(PaintEventArgs e)
     {
+        bool dark = IsDarkTheme();
+        BackColor = dark ? Color.FromArgb(30, 33, 32) : Color.FromArgb(236, 239, 237);
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+        g.Clear(BackColor);
         g.ScaleTransform(DeviceDpi / 96f, DeviceDpi / 96f);
 
         using var font = new Font("Segoe UI", 13.5f, FontStyle.Regular, GraphicsUnit.Pixel);
@@ -74,19 +79,19 @@ sealed class Tip : Form
         using var bold = new Font("Segoe UI Semibold", 13.5f, FontStyle.Regular, GraphicsUnit.Pixel);
         using var linkFont = new Font("Segoe UI", 12f, FontStyle.Underline, GraphicsUnit.Pixel);
 
-        using var cardBrush = new SolidBrush(Color.FromArgb(43, 47, 45));
-        using var cardBorder = new Pen(Color.FromArgb(58, 64, 61), 1f);
-        using var innerLine = new Pen(Color.FromArgb(56, 61, 59), 1f);
-        using var trackBrush = new SolidBrush(Color.FromArgb(58, 64, 61));
-        using var okBarBrush = new SolidBrush(Color.FromArgb(147, 222, 209));
-        using var lowBarBrush = new SolidBrush(Color.FromArgb(255, 199, 126));
+        using var cardBrush = new SolidBrush(dark ? Color.FromArgb(43, 47, 45) : Color.FromArgb(255, 255, 255));
+        using var cardBorder = new Pen(dark ? Color.FromArgb(58, 64, 61) : Color.FromArgb(213, 221, 217), 1f);
+        using var innerLine = new Pen(dark ? Color.FromArgb(56, 61, 59) : Color.FromArgb(226, 232, 229), 1f);
+        using var trackBrush = new SolidBrush(dark ? Color.FromArgb(58, 64, 61) : Color.FromArgb(226, 232, 229));
+        using var okBarBrush = new SolidBrush(dark ? Color.FromArgb(147, 222, 209) : Color.FromArgb(27, 138, 122));
+        using var lowBarBrush = new SolidBrush(dark ? Color.FromArgb(255, 199, 126) : Color.FromArgb(201, 110, 12));
 
-        using var white = new SolidBrush(Color.FromArgb(244, 246, 245));
-        using var softWhite = new SolidBrush(Color.FromArgb(221, 227, 225));
-        using var muted = new SolidBrush(Color.FromArgb(174, 184, 181));
-        using var dim = new SolidBrush(Color.FromArgb(133, 145, 141));
-        using var low = new SolidBrush(Color.FromArgb(255, 199, 126));
-        using var link = new SolidBrush(Color.FromArgb(147, 222, 209));
+        using var white = new SolidBrush(dark ? Color.FromArgb(244, 246, 245) : Color.FromArgb(26, 31, 29));
+        using var softWhite = new SolidBrush(dark ? Color.FromArgb(221, 227, 225) : Color.FromArgb(50, 59, 56));
+        using var muted = new SolidBrush(dark ? Color.FromArgb(174, 184, 181) : Color.FromArgb(91, 102, 98));
+        using var dim = new SolidBrush(dark ? Color.FromArgb(133, 145, 141) : Color.FromArgb(113, 125, 120));
+        using var low = new SolidBrush(dark ? Color.FromArgb(255, 199, 126) : Color.FromArgb(181, 94, 4));
+        using var link = new SolidBrush(dark ? Color.FromArgb(147, 222, 209) : Color.FromArgb(18, 116, 103));
 
         using var format = new StringFormat
         {
