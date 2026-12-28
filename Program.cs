@@ -16,7 +16,7 @@ sealed class Tip : Form
         catch (System.ComponentModel.Win32Exception) { MessageBox.Show(ResetNews.Site, "LimitsTray"); }
     }
     Snapshot? filtered;
-    public bool Offline, Loading = true;
+    public bool Offline, CodexLiveFailed, CodexAuthBlocked, Loading = true;
     const int WidthDip = 414;
     public Tip()
     {
@@ -138,7 +138,7 @@ sealed class Tip : Form
             g.FillPath(p < 20 ? lowBarBrush : okBarBrush, fill);
         }
 
-        void Section(string title, string sourceKey, Snapshot? data, bool offline)
+        void Section(string title, string sourceKey, Snapshot? data, bool offline, bool failed = false)
         {
             int cardH = QuotaCardHeight(data);
             DrawCard(y, cardH);
@@ -146,10 +146,16 @@ sealed class Tip : Form
             Text(title, leftX, cy, 150, 22, titleFont, white);
             if (data != null)
             {
-                bool stale = offline || (now - data.At).TotalMinutes > 30;
-                string badge = offline ? $"Кэш · {data.At.LocalDateTime:dd.MM HH:mm}"
-                    : stale ? $"Устарело · {data.At.LocalDateTime:dd.MM HH:mm}"
-                    : $"Данные {data.At.LocalDateTime:dd.MM HH:mm}";
+                bool isLogs = data.Source == SourceKind.FallbackLogs;
+                bool isCache = offline || data.Source == SourceKind.Cache;
+                bool expiredAny = data.HasExpiredReset(now);
+                bool stale = isLogs || isCache || failed || expiredAny || (now - data.At).TotalMinutes > 30;
+                string stamp = $"{data.At.LocalDateTime:dd.MM HH:mm}";
+                string badge = isLogs ? $"Логи (не live) · {stamp}"
+                    : isCache ? $"Кэш · {stamp}"
+                    : stale ? $"Устарело · {stamp}"
+                    : data.Source == SourceKind.Live ? $"Live · {stamp}"
+                    : $"Данные {stamp}";
                 Text(badge, leftX + 140, cy, contentW - 140, 22, metaFont, stale ? low : dim, true);
             }
             cy += 22;
@@ -157,6 +163,8 @@ sealed class Tip : Form
             if (data == null)
             {
                 string empty = Loading ? "Обновление…"
+                    : title == "Codex" && CodexAuthBlocked ? "Codex требует входа или недоступен"
+                    : title == "Codex" && CodexLiveFailed ? "Нет live-данных Codex"
                     : title == "Codex" ? "Нет данных в сеансах Codex"
                     : "Откройте Antigravity для обновления";
                 Text(empty, leftX, cy + 4, contentW, 24, font, muted);
@@ -182,7 +190,12 @@ sealed class Tip : Form
                 DrawBar(leftX, cy + 26, contentW, r.Left, expired);
                 if (Options.ShowForecast && r.Left != null)
                 {
-                    var forecast = History.Evaluate(sourceKey, r, now);
+                    bool disconnected = offline || failed || data.Source != SourceKind.Live || data.IsStale(now);
+                    var forecast = disconnected && !expired
+                        ? new BurnForecast(BurnStatus.Unknown, null, null, null, null, false, null, null,
+                            data.Source == SourceKind.FallbackLogs ? "Данные из логов" : "Данные устарели",
+                            "Нет live-данных")
+                        : History.Evaluate(sourceKey, r, now);
                     var dot = forecast.Status switch
                     {
                         BurnStatus.Ok => okDot,
@@ -200,7 +213,7 @@ sealed class Tip : Form
             y += cardH + CardGap;
         }
 
-        Section("Codex", "codex", Codex, false);
+        Section("Codex", "codex", Codex, false, CodexLiveFailed);
         if (filtered?.Rows.Length != 0)
             Section("Antigravity", "antigravity", filtered, Offline);
 
@@ -252,16 +265,17 @@ sealed class Tip : Form
 static class Program
 {
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr handle);
-    static Icon Ring(Snapshot? data, string? theme = null)
+    static Icon Ring(Snapshot? data, string? theme = null, bool stale = false)
     {
         using var bmp = new Bitmap(64, 64);
         using var g = Graphics.FromImage(bmp);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         bool dark = Tip.IsDarkTheme(theme);
         var color = dark ? Color.FromArgb(195, 201, 199) : Color.FromArgb(57, 65, 63);
+        bool isStale = stale || (data != null && data.IsStale(DateTimeOffset.Now));
         using var track = new Pen(Color.FromArgb(75, color), 4.6f);
-        using var arc = new Pen(color, 4.6f);
-        using var diamond = new SolidBrush(Color.FromArgb(110, color));
+        using var arc = new Pen(isStale ? Color.FromArgb(95, color) : color, 4.6f);
+        using var diamond = new SolidBrush(Color.FromArgb(isStale ? 65 : 110, color));
         track.StartCap = track.EndCap = arc.StartCap = arc.EndCap = LineCap.Round;
         void Draw(int i, int start, int sweep)
         {
@@ -278,18 +292,58 @@ static class Program
         finally { DestroyIcon(handle); }
     }
 
-    static async Task Refresh(Tip tip)
+    public static async Task Refresh(Tip tip, RefreshCoordinator? coordinator = null, bool fromHover = false)
     {
-        try
+        var nowUtc = DateTimeOffset.UtcNow;
+        bool tryLive = coordinator == null || coordinator.ShouldAttemptLive(nowUtc, fromHover);
+        if (tryLive)
         {
-            var codex = await Task.Run(Sources.Codex);
-            if (codex != null)
+            coordinator?.MarkLiveAttempt(nowUtc);
+            try
             {
-                tip.Codex = codex;
-                tip.History.RecordSnapshot("codex", codex);
+                var live = await CodexLive.ReadAsync();
+                coordinator?.RecordLiveResult(live.Status, DateTimeOffset.UtcNow);
+                if (live.Status == CodexFetchStatus.Ok && live.Snapshot != null)
+                {
+                    tip.Codex = live.Snapshot;
+                    tip.CodexLiveFailed = false;
+                    tip.CodexAuthBlocked = false;
+                    tip.History.RecordSnapshot("codex", live.Snapshot);
+                }
+                else
+                {
+                    tip.CodexLiveFailed = true;
+                    tip.CodexAuthBlocked = live.Status == CodexFetchStatus.AuthOrPolicyError;
+                    if (tip.Codex == null)
+                    {
+                        var fallback = await Task.Run(Sources.Codex);
+                        if (fallback != null)
+                            tip.Codex = fallback with { Source = SourceKind.FallbackLogs };
+                    }
+                }
+            }
+            catch
+            {
+                coordinator?.RecordLiveResult(CodexFetchStatus.TransientError, DateTimeOffset.UtcNow);
+                tip.CodexLiveFailed = true;
+                if (tip.Codex == null)
+                {
+                    var fallback = await Task.Run(Sources.Codex);
+                    if (fallback != null)
+                        tip.Codex = fallback with { Source = SourceKind.FallbackLogs };
+                }
             }
         }
-        catch { }
+        else if (tip.Codex == null)
+        {
+            try
+            {
+                var fallback = await Task.Run(Sources.Codex);
+                if (fallback != null)
+                    tip.Codex = fallback with { Source = SourceKind.FallbackLogs };
+            }
+            catch { }
+        }
         try
         {
             var next = await Task.Run(Sources.Antigravity);
@@ -302,7 +356,11 @@ static class Program
                 File.WriteAllText(Sources.Cache, JsonSerializer.Serialize(next));
             }
             else if (tip.Anti == null && File.Exists(Sources.Cache))
-                tip.Anti = JsonSerializer.Deserialize<Snapshot>(File.ReadAllText(Sources.Cache));
+            {
+                var cached = JsonSerializer.Deserialize<Snapshot>(File.ReadAllText(Sources.Cache));
+                if (cached != null)
+                    tip.Anti = cached with { Source = SourceKind.Cache };
+            }
         }
         catch { tip.Offline = true; }
         tip.History.Save();
@@ -348,25 +406,40 @@ static class Program
         using var poll = new System.Windows.Forms.Timer { Interval = 30000 };
         using var hide = new System.Windows.Forms.Timer { Interval = 100 };
         Point anchor = default;
-        bool refreshing = false;
-        async void Update(object? sender, EventArgs e)
+        var coordinator = new RefreshCoordinator();
+        Task? inFlightRefresh = null;
+        bool deliverToVisible = false;
+        async Task RunRefresh(bool fromHover)
         {
-            if (refreshing) return;
-            refreshing = true;
             poll.Stop();
             try
             {
-                await Refresh(tip);
-                if (tip.Visible) PositionTip();
+                await Refresh(tip, coordinator, fromHover);
+                if (tip.Visible || deliverToVisible)
+                {
+                    deliverToVisible = false;
+                    tip.ResizeTip();
+                    PositionTip();
+                }
                 var old = tray.Icon;
-                tray.Icon = Ring(tip.Codex, tip.Options.Theme);
+                tray.Icon = Ring(tip.Codex, tip.Options.Theme, tip.CodexLiveFailed);
                 old?.Dispose();
             }
             finally
             {
-                refreshing = false;
+                inFlightRefresh = null;
                 poll.Start();
             }
+        }
+        void Update(object? sender, EventArgs e)
+        {
+            bool fromHover = sender == tray;
+            if (inFlightRefresh != null)
+            {
+                if (fromHover) deliverToVisible = true;
+                return;
+            }
+            inFlightRefresh = RunRefresh(fromHover);
         }
         var settings = new ToolStripMenuItem("Настройки");
         menu.Items.Add(settings);
@@ -459,7 +532,7 @@ static class Program
                 options.Save();
                 foreach (var entry in themeItems) entry.Item.Checked = entry.Value == value;
                 var old = tray.Icon;
-                tray.Icon = Ring(tip.Codex, options.Theme);
+                tray.Icon = Ring(tip.Codex, options.Theme, tip.CodexLiveFailed);
                 old?.Dispose();
                 tip.Invalidate();
             };

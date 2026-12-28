@@ -27,7 +27,16 @@ record Limit(string Name, double? Left, DateTimeOffset? Reset)
         return $"{end.LocalDateTime:dd.MM HH:mm}   ·   {delta}";
     }
 }
-record Snapshot(DateTimeOffset At, Limit[] Rows, string? Account = null);
+enum SourceKind { Unknown, Live, FallbackLogs, Cache }
+
+record Snapshot(DateTimeOffset At, Limit[] Rows, string? Account = null, SourceKind Source = SourceKind.Unknown)
+{
+    public bool HasExpiredReset(DateTimeOffset now) =>
+        Rows.Any(r => r.Reset is { } end && end <= now);
+
+    public bool IsStale(DateTimeOffset now, TimeSpan? maxAge = null) =>
+        Source != SourceKind.Live || HasExpiredReset(now) || (now - At) > (maxAge ?? TimeSpan.FromMinutes(30));
+}
 
 static class Sources
 {
@@ -56,7 +65,7 @@ static class Sources
             rows.Add(new(name, Math.Clamp(100 - (double)w["used_percent"]!, 0, 100),
                 (long?)w["resets_at"] is long s ? DateTimeOffset.FromUnixTimeSeconds(s) : null));
         }
-        return rows.Count == 0 ? null : new(DateTimeOffset.Parse((string)e["timestamp"]!), rows.ToArray());
+        return rows.Count == 0 ? null : new(DateTimeOffset.Parse((string)e["timestamp"]!), rows.ToArray(), null, SourceKind.FallbackLogs);
     }
 
     public static Snapshot? Codex()
@@ -186,7 +195,7 @@ static class Sources
                     }
                     catch (Exception ex) { Debug.WriteLine(ex.GetType().Name); }
                     var rows = Quotas(groups, models);
-                    if (rows.Length > 0) return new(DateTimeOffset.Now, rows, account);
+                    if (rows.Length > 0) return new(DateTimeOffset.Now, rows, account, SourceKind.Live);
                 }
                 catch (Exception ex) { Debug.WriteLine(ex.GetType().Name); }
             }

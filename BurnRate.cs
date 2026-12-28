@@ -91,6 +91,7 @@ sealed class BurnStore
     public bool RecordSnapshot(string source, Snapshot? snapshot)
     {
         if (snapshot == null) return false;
+        if (snapshot.Source is SourceKind.FallbackLogs or SourceKind.Cache) return false;
         bool changed = false;
         foreach (var row in snapshot.Rows)
         {
