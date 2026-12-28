@@ -3,6 +3,10 @@ import LimitsTrayCore
 
 final class PopoverView: NSView {
     static let panelWidth: CGFloat = 414
+    private static let outerPad: CGFloat = 10
+    private static let cardGap: CGFloat = 10
+    private static let cardPadX: CGFloat = 14
+    private static let rowHeight: CGFloat = 38
 
     var codex: Snapshot?
     var anti: Snapshot?
@@ -33,14 +37,25 @@ final class PopoverView: NSView {
         return Snapshot(at: anti.at, rows: anti.rows.filter { options.shouldShow($0) })
     }
 
+    private func quotaCardHeight(_ data: Snapshot?) -> CGFloat {
+        guard let data = data else { return 70 }
+        return 66 + CGFloat(data.rows.count) * Self.rowHeight
+    }
+
+    private var newsCardHeight: CGFloat {
+        news == nil ? 72 : 132
+    }
+
     func preferredHeight() -> CGFloat {
         let filtered = filteredAnti()
-        let rowCount = max(1, codex?.rows.count ?? 0) + (filtered?.rows.count ?? 1)
-        let padding: CGFloat = (filtered?.rows.isEmpty == true) ? 46 : 90
-        var height = padding + CGFloat(rowCount) * 32
-        if options.resetNews {
-            height += news == nil ? 76 : 140
+        var height = Self.outerPad + quotaCardHeight(codex)
+        if filtered?.rows.isEmpty != true {
+            height += Self.cardGap + quotaCardHeight(filtered)
         }
+        if options.resetNews {
+            height += Self.cardGap + newsCardHeight
+        }
+        height += Self.outerPad
         return height
     }
 
@@ -83,29 +98,57 @@ final class PopoverView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let now = Date()
-        let bgPath = NSBezierPath(roundedRect: bounds, xRadius: 16, yRadius: 16)
-        NSColor(srgbRed: 43/255, green: 46/255, blue: 45/255, alpha: 0.96).setFill()
-        bgPath.fill()
+        let outerPath = NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14)
+        NSColor(srgbRed: 30/255, green: 33/255, blue: 32/255, alpha: 0.96).setFill()
+        outerPath.fill()
 
-        NSColor(srgbRed: 74/255, green: 79/255, blue: 77/255, alpha: 0.8).setStroke()
-        bgPath.lineWidth = 1
-        bgPath.stroke()
+        NSColor(srgbRed: 60/255, green: 66/255, blue: 63/255, alpha: 0.85).setStroke()
+        outerPath.lineWidth = 1
+        outerPath.stroke()
 
-        let regular = NSFont.systemFont(ofSize: 13.5, weight: .regular)
-        let semibold = NSFont.systemFont(ofSize: 14.5, weight: .semibold)
-        let white = NSColor(srgbRed: 246/255, green: 247/255, blue: 246/255, alpha: 1)
-        let muted = NSColor(srgbRed: 193/255, green: 201/255, blue: 198/255, alpha: 1)
+        let titleFont = NSFont.systemFont(ofSize: 14.5, weight: .semibold)
+        let rowFont = NSFont.systemFont(ofSize: 13.5, weight: .regular)
+        let boldFont = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
+        let smallFont = NSFont.systemFont(ofSize: 12, weight: .regular)
+        let metaFont = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+        let colFont = NSFont.systemFont(ofSize: 10.5, weight: .regular)
+
+        let cardFill = NSColor(srgbRed: 43/255, green: 47/255, blue: 45/255, alpha: 1)
+        let cardStroke = NSColor(srgbRed: 58/255, green: 64/255, blue: 61/255, alpha: 1)
+        let dividerColor = NSColor(srgbRed: 56/255, green: 61/255, blue: 59/255, alpha: 1)
+        let trackColor = NSColor(srgbRed: 58/255, green: 64/255, blue: 61/255, alpha: 1)
+        let okBarColor = NSColor(srgbRed: 147/255, green: 222/255, blue: 209/255, alpha: 1)
+        let lowBarColor = NSColor(srgbRed: 255/255, green: 199/255, blue: 126/255, alpha: 1)
+
+        let white = NSColor(srgbRed: 244/255, green: 246/255, blue: 245/255, alpha: 1)
+        let softWhite = NSColor(srgbRed: 221/255, green: 227/255, blue: 225/255, alpha: 1)
+        let muted = NSColor(srgbRed: 174/255, green: 184/255, blue: 181/255, alpha: 1)
+        let dim = NSColor(srgbRed: 133/255, green: 145/255, blue: 141/255, alpha: 1)
         let low = NSColor(srgbRed: 255/255, green: 199/255, blue: 126/255, alpha: 1)
         let linkColor = NSColor(srgbRed: 147/255, green: 222/255, blue: 209/255, alpha: 1)
-        let dividerColor = NSColor(srgbRed: 74/255, green: 79/255, blue: 77/255, alpha: 1)
 
-        var y: CGFloat = 8
+        let cardW = Self.panelWidth - Self.outerPad * 2
+        let leftX = Self.outerPad + Self.cardPadX
+        let contentW = cardW - Self.cardPadX * 2
+        var y = Self.outerPad
         sourceLinkRect = .zero
+
+        func drawCard(y cardY: CGFloat, height cardH: CGFloat) {
+            let rect = NSRect(x: Self.outerPad, y: cardY, width: cardW, height: cardH)
+            let path = NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10)
+            cardFill.setFill()
+            path.fill()
+            cardStroke.setStroke()
+            path.lineWidth = 1
+            path.stroke()
+        }
 
         func drawText(
             _ text: String,
             x: CGFloat,
+            y ty: CGFloat,
             width: CGFloat,
+            height: CGFloat,
             color: NSColor,
             font: NSFont,
             alignRight: Bool = false,
@@ -124,35 +167,36 @@ final class PopoverView: NSView {
             }
             let attrString = NSAttributedString(string: text, attributes: attrs)
             let textHeight = font.ascender - font.descender
-            let rect = NSRect(x: x, y: y + (30 - textHeight) / 2, width: width, height: textHeight + 2)
+            let rect = NSRect(x: x, y: ty + (height - textHeight) / 2, width: width, height: textHeight + 2)
             attrString.draw(in: rect)
         }
 
-        func drawDivider() {
-            let path = NSBezierPath()
-            path.move(to: NSPoint(x: 16, y: y + 7))
-            path.line(to: NSPoint(x: Self.panelWidth - 16, y: y + 7))
-            path.lineWidth = 1
-            dividerColor.setStroke()
-            path.stroke()
-            y += 14
+        func drawBar(x: CGFloat, y by: CGFloat, width bw: CGFloat, percent: Double?, expired: Bool) {
+            let bh: CGFloat = 3.5
+            let track = NSBezierPath(roundedRect: NSRect(x: x, y: by, width: bw, height: bh), xRadius: 2, yRadius: 2)
+            trackColor.setFill()
+            track.fill()
+            guard !expired, let p = percent, p > 0 else { return }
+            let clamped = CGFloat(min(100, max(0, p)))
+            let fillW = max(4, bw * clamped / 100)
+            let fill = NSBezierPath(roundedRect: NSRect(x: x, y: by, width: fillW, height: bh), xRadius: 2, yRadius: 2)
+            (p < 20 ? lowBarColor : okBarColor).setFill()
+            fill.fill()
         }
 
         func drawSection(title: String, data: Snapshot?, isOffline: Bool) {
-            drawText(title, x: 14, width: 140, color: white, font: semibold)
+            let cardH = quotaCardHeight(data)
+            drawCard(y: y, height: cardH)
+            var cy = y + 10
+            drawText(title, x: leftX, y: cy, width: 150, height: 22, color: white, font: titleFont)
             if let data = data {
                 let stale = isOffline || data.isStale(now: now)
-                let label = isOffline ? "Кэш" : (stale ? "Устарело" : "Данные")
-                drawText(
-                    "\(label) \(DateFormatting.dayMonthTime(data.at))     Сброс через",
-                    x: 140,
-                    width: 260,
-                    color: stale ? low : muted,
-                    font: regular,
-                    alignRight: true
-                )
+                let stamp = DateFormatting.dayMonthTime(data.at)
+                let badge = isOffline ? "Кэш · \(stamp)" : (stale ? "Устарело · \(stamp)" : "Данные \(stamp)")
+                drawText(badge, x: leftX + 140, y: cy, width: contentW - 140, height: 22, color: stale ? low : dim, font: metaFont, alignRight: true)
             }
-            y += 30
+            cy += 22
+
             guard let data = data else {
                 let emptyText: String
                 if loading {
@@ -162,59 +206,87 @@ final class PopoverView: NSView {
                 } else {
                     emptyText = "Откройте Antigravity для обновления"
                 }
-                drawText(emptyText, x: 14, width: 385, color: muted, font: regular)
-                y += 32
+                drawText(emptyText, x: leftX, y: cy + 4, width: contentW, height: 24, color: muted, font: rowFont)
+                y += cardH + Self.cardGap
                 return
             }
 
+            drawText("Лимит", x: leftX, y: cy, width: 132, height: 18, color: dim, font: colFont)
+            drawText("Остаток", x: leftX + 136, y: cy, width: 52, height: 18, color: dim, font: colFont, alignRight: true)
+            drawText("Сброс", x: leftX + 194, y: cy, width: 84, height: 18, color: dim, font: colFont, alignRight: true)
+            drawText("Через", x: leftX + 284, y: cy, width: 82, height: 18, color: dim, font: colFont, alignRight: true)
+            cy += 24
+
             for row in data.rows {
                 let expired = (row.reset ?? .distantFuture) <= now
-                let percent = expired ? "—" : row.percentText
-                let isLow = (row.left ?? 100) < 20
-                drawText(row.name, x: 14, width: 151, color: white, font: regular)
-                drawText(percent, x: 165, width: 52, color: isLow ? low : white, font: semibold, alignRight: true)
-                drawText(row.when(now: now), x: 220, width: 180, color: muted, font: regular, alignRight: true)
-                y += 32
+                let isLow = !expired && (row.left ?? 100) < 20
+                drawText(row.name, x: leftX, y: cy, width: 132, height: 22, color: softWhite, font: rowFont)
+                drawText(expired ? "—" : row.percentText, x: leftX + 136, y: cy, width: 52, height: 22, color: isLow ? low : white, font: boldFont, alignRight: true)
+                drawText(row.resetDateText(), x: leftX + 194, y: cy, width: 84, height: 22, color: muted, font: smallFont, alignRight: true)
+                drawText(row.countdownText(now: now), x: leftX + 284, y: cy, width: 82, height: 22, color: expired ? low : softWhite, font: smallFont, alignRight: true)
+                drawBar(x: leftX, y: cy + 26, width: contentW, percent: row.left, expired: expired)
+                cy += Self.rowHeight
             }
+            y += cardH + Self.cardGap
         }
 
         drawSection(title: "Codex", data: codex, isOffline: false)
-
         let filtered = filteredAnti()
         if filtered?.rows.isEmpty != true {
-            drawDivider()
             drawSection(title: "Antigravity", data: filtered, isOffline: offline)
         }
 
         guard options.resetNews else { return }
 
-        drawDivider()
-        drawText("Бонусные сбросы Codex", x: 14, width: 250, color: white, font: semibold)
-        sourceLinkRect = NSRect(x: 267, y: y, width: 133, height: 30)
-        drawText("codex-reset.com", x: 267, width: 133, color: linkColor, font: regular, alignRight: true, underline: true)
-        y += 30
+        let cardH = newsCardHeight
+        drawCard(y: y, height: cardH)
+        var ny = y + 10
+        drawText("Бонусные сбросы Codex", x: leftX, y: ny, width: 230, height: 24, color: white, font: titleFont)
+        sourceLinkRect = NSRect(x: leftX + 236, y: ny, width: contentW - 236, height: 24)
+        drawText("codex-reset.com", x: leftX + 236, y: ny, width: contentW - 236, height: 24, color: linkColor, font: smallFont, alignRight: true, underline: true)
+        ny += 24
 
         guard let news = news else {
-            drawText(newsFailed ? "Источник недоступен" : "Загрузка прогноза…", x: 14, width: 386, color: muted, font: regular)
+            drawText(newsFailed ? "Источник недоступен" : "Загрузка прогноза…", x: leftX, y: ny + 4, width: contentW, height: 24, color: muted, font: rowFont)
             return
         }
 
-        let stale = newsFailed || !news.isFresh(now: now)
-        let statusTitle = stale ? "Кэш" : (news.isActive(now: now) ? "Возможный сброс" : "Анонсы")
-        let statusValue = stale
+        let line = NSBezierPath()
+        line.move(to: NSPoint(x: leftX, y: ny + 4))
+        line.line(to: NSPoint(x: leftX + contentW, y: ny + 4))
+        line.lineWidth = 1
+        dividerColor.setStroke()
+        line.stroke()
+        ny += 10
+
+        let newsStale = newsFailed || !news.isFresh(now: now)
+        let statusTitle = newsStale ? "Кэш" : (news.isActive(now: now) ? "Возможный сброс" : "Анонсы")
+        let statusValue = newsStale
             ? "Данные за \(DateFormatting.dayMonthTime(news.updated))"
             : news.schedule(now: now)
-        drawText(statusTitle, x: 14, width: 151, color: muted, font: regular)
-        drawText(statusValue, x: 165, width: 235, color: (stale || news.isActive(now: now)) ? low : white, font: regular, alignRight: true)
-        y += 32
+        drawText(statusTitle, x: leftX, y: ny, width: 140, height: 26, color: muted, font: rowFont)
+        drawText(statusValue, x: leftX + 144, y: ny, width: contentW - 144, height: 26, color: (newsStale || news.isActive(now: now)) ? low : softWhite, font: smallFont, alignRight: true)
+        ny += 26
 
-        drawText("Прогноз", x: 14, width: 140, color: muted, font: regular)
-        let forecastText = stale ? "Нет свежих данных" : "24 ч   \(news.day)%      ·      48 ч   \(news.twoDays)%"
-        drawText(forecastText, x: 140, width: 260, color: white, font: semibold, alignRight: true)
-        y += 32
+        drawText("Прогноз", x: leftX, y: ny, width: 120, height: 26, color: muted, font: rowFont)
+        if newsStale {
+            drawText("Нет свежих данных", x: leftX + 144, y: ny, width: contentW - 144, height: 26, color: dim, font: smallFont, alignRight: true)
+        } else {
+            drawText("24 ч", x: leftX + 168, y: ny, width: 40, height: 26, color: dim, font: smallFont, alignRight: true)
+            drawText("\(news.day)%", x: leftX + 210, y: ny, width: 42, height: 26, color: white, font: boldFont, alignRight: true)
+            let sep = NSBezierPath()
+            sep.move(to: NSPoint(x: leftX + 264, y: ny + 7))
+            sep.line(to: NSPoint(x: leftX + 264, y: ny + 19))
+            sep.lineWidth = 1
+            dividerColor.setStroke()
+            sep.stroke()
+            drawText("48 ч", x: leftX + 276, y: ny, width: 40, height: 26, color: dim, font: smallFont, alignRight: true)
+            drawText("\(news.twoDays)%", x: leftX + 318, y: ny, width: 48, height: 26, color: white, font: boldFont, alignRight: true)
+        }
+        ny += 26
 
-        drawText("Последний сброс", x: 14, width: 210, color: muted, font: regular)
+        drawText("Последний сброс", x: leftX, y: ny, width: 160, height: 26, color: muted, font: rowFont)
         let lastText = news.last.map { DateFormatting.dayMonthTime($0) } ?? "Нет данных"
-        drawText(lastText, x: 220, width: 180, color: white, font: regular, alignRight: true)
+        drawText(lastText, x: leftX + 170, y: ny, width: contentW - 170, height: 26, color: softWhite, font: smallFont, alignRight: true)
     }
 }

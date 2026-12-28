@@ -17,6 +17,25 @@ public struct Limit: Codable, Equatable, Sendable {
         return String(format: "%.0f%%", p)
     }
 
+    public func resetDateText(timeZone: TimeZone = .current) -> String {
+        guard let end = reset else { return "—" }
+        return DateFormatting.dayMonthTime(end, timeZone: timeZone)
+    }
+
+    public func countdownText(now: Date) -> String {
+        guard let end = reset else {
+            return left == nil ? "Нет данных" : "Без срока"
+        }
+        if end <= now { return "Ждём" }
+        let totalMinutes = Int(ceil(end.timeIntervalSince(now) / 60.0))
+        let days = totalMinutes / (24 * 60)
+        let hours = (totalMinutes % (24 * 60)) / 60
+        let minutes = totalMinutes % 60
+        if days > 0 { return "\(days) д \(hours) ч" }
+        if hours > 0 { return "\(hours) ч \(minutes) мин" }
+        return "\(minutes) мин"
+    }
+
     public func when(now: Date, timeZone: TimeZone = .current) -> String {
         guard let end = reset else {
             return left == nil ? "Нет данных" : "Срок не указан"

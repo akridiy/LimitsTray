@@ -23,7 +23,7 @@ sealed class Tip : Form
         ShowInTaskbar = false;
         TopMost = true;
         DoubleBuffered = true;
-        BackColor = Color.FromArgb(43, 46, 45);
+        BackColor = Color.FromArgb(30, 33, 32);
         AutoScaleMode = AutoScaleMode.None;
         MouseMove += (_, e) => Cursor = source.Contains(e.Location) ? Cursors.Hand : Cursors.Default;
         MouseClick += (_, e) => { if (e.Button == MouseButtons.Left && source.Contains(e.Location)) OpenSource(); };
@@ -34,21 +34,26 @@ sealed class Tip : Form
     {
         get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80; return p; }
     }
+    const int OuterPad = 10, CardGap = 10, CardPadX = 14, RowHeight = 38;
+    static int QuotaCardHeight(Snapshot? data) => data == null ? 70 : 66 + data.Rows.Length * RowHeight;
+    int NewsCardHeight => News == null ? 72 : 132;
     public void ResizeTip()
     {
         filtered = Anti == null ? null : Anti with { Rows = Anti.Rows.Where(Options.Show).ToArray() };
-        int count = Math.Max(1, Codex?.Rows.Length ?? 0) + (filtered?.Rows.Length ?? 1);
-        int padding = filtered?.Rows.Length == 0 ? 46 : 90;
         float scale = DeviceDpi / 96f;
-        int height = padding + count * 32;
+        int height = OuterPad + QuotaCardHeight(Codex);
+        if (filtered?.Rows.Length != 0)
+            height += CardGap + QuotaCardHeight(filtered);
         source = Rectangle.Empty;
         if (Options.ResetNews)
         {
-            source = Rectangle.Round(new RectangleF(267 * scale, (height + 14) * scale, 133 * scale, 30 * scale));
-            height += News == null ? 76 : 140;
+            height += CardGap;
+            source = Rectangle.Round(new RectangleF(262 * scale, (height + 8) * scale, 132 * scale, 26 * scale));
+            height += NewsCardHeight;
         }
+        height += OuterPad;
         ClientSize = Size.Round(new SizeF(WidthDip * scale, height * scale));
-        int radius = (int)(16 * scale);
+        int radius = (int)(14 * scale);
         using var shape = new GraphicsPath();
         shape.AddRoundedRectangle(ClientRectangle, new Size(radius, radius));
         Region = new Region(shape);
@@ -57,77 +62,165 @@ sealed class Tip : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
         g.ScaleTransform(DeviceDpi / 96f, DeviceDpi / 96f);
-        using var font = new Font("Segoe UI", 14, FontStyle.Regular, GraphicsUnit.Pixel);
-        using var bold = new Font("Segoe UI Semibold", 15, FontStyle.Regular, GraphicsUnit.Pixel);
-        using var white = new SolidBrush(Color.FromArgb(246, 247, 246));
-        using var muted = new SolidBrush(Color.FromArgb(193, 201, 198));
+
+        using var font = new Font("Segoe UI", 13.5f, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var smallFont = new Font("Segoe UI", 12f, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var metaFont = new Font("Segoe UI", 11.5f, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var colFont = new Font("Segoe UI", 10.5f, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var titleFont = new Font("Segoe UI Semibold", 14.5f, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var bold = new Font("Segoe UI Semibold", 13.5f, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var linkFont = new Font("Segoe UI", 12f, FontStyle.Underline, GraphicsUnit.Pixel);
+
+        using var cardBrush = new SolidBrush(Color.FromArgb(43, 47, 45));
+        using var cardBorder = new Pen(Color.FromArgb(58, 64, 61), 1f);
+        using var innerLine = new Pen(Color.FromArgb(56, 61, 59), 1f);
+        using var trackBrush = new SolidBrush(Color.FromArgb(58, 64, 61));
+        using var okBarBrush = new SolidBrush(Color.FromArgb(147, 222, 209));
+        using var lowBarBrush = new SolidBrush(Color.FromArgb(255, 199, 126));
+
+        using var white = new SolidBrush(Color.FromArgb(244, 246, 245));
+        using var softWhite = new SolidBrush(Color.FromArgb(221, 227, 225));
+        using var muted = new SolidBrush(Color.FromArgb(174, 184, 181));
+        using var dim = new SolidBrush(Color.FromArgb(133, 145, 141));
         using var low = new SolidBrush(Color.FromArgb(255, 199, 126));
+        using var link = new SolidBrush(Color.FromArgb(147, 222, 209));
+
         using var format = new StringFormat
         {
             LineAlignment = StringAlignment.Center,
             FormatFlags = StringFormatFlags.NoWrap,
             Trimming = StringTrimming.EllipsisCharacter
         };
-        int y = 8;
+
         var now = DateTimeOffset.Now;
-        void Write(string text, int x, int w, Brush brush, bool strong = false, bool right = false)
+        int y = OuterPad;
+        int cardW = WidthDip - OuterPad * 2;
+        int leftX = OuterPad + CardPadX;
+        int contentW = cardW - CardPadX * 2;
+
+        void DrawCard(int cardY, int cardH)
+        {
+            using var path = new GraphicsPath();
+            path.AddRoundedRectangle(new RectangleF(OuterPad, cardY, cardW, cardH), new SizeF(10, 10));
+            g.FillPath(cardBrush, path);
+            g.DrawPath(cardBorder, path);
+        }
+
+        void Text(string text, float x, float cy, float w, float h, Font f, Brush b, bool right = false)
         {
             format.Alignment = right ? StringAlignment.Far : StringAlignment.Near;
-            g.DrawString(text, strong ? bold : font, brush, new RectangleF(x, y, w, 30), format);
+            g.DrawString(text, f, b, new RectangleF(x, cy, w, h), format);
         }
+
+        void DrawBar(float bx, float by, float bw, double? percent, bool expired)
+        {
+            const float bh = 3.5f;
+            using var track = new GraphicsPath();
+            track.AddRoundedRectangle(new RectangleF(bx, by, bw, bh), new SizeF(2, 2));
+            g.FillPath(trackBrush, track);
+            if (expired || percent is not double p || p <= 0) return;
+            float fillW = Math.Max(4f, (float)(bw * Math.Clamp(p, 0, 100) / 100.0));
+            using var fill = new GraphicsPath();
+            fill.AddRoundedRectangle(new RectangleF(bx, by, fillW, bh), new SizeF(2, 2));
+            g.FillPath(p < 20 ? lowBarBrush : okBarBrush, fill);
+        }
+
         void Section(string title, Snapshot? data, bool offline)
         {
-            Write(title, 14, 140, white, true);
-            if (data != null) Write($"{(offline ? "Кэш" : "Данные")} {data.At.LocalDateTime:dd.MM HH:mm}     Сброс через", 140, 260, muted, false, true);
-            y += 30;
+            int cardH = QuotaCardHeight(data);
+            DrawCard(y, cardH);
+            int cy = y + 10;
+            Text(title, leftX, cy, 150, 22, titleFont, white);
+            if (data != null)
+            {
+                bool stale = offline || (now - data.At).TotalMinutes > 30;
+                string badge = offline ? $"Кэш · {data.At.LocalDateTime:dd.MM HH:mm}"
+                    : stale ? $"Устарело · {data.At.LocalDateTime:dd.MM HH:mm}"
+                    : $"Данные {data.At.LocalDateTime:dd.MM HH:mm}";
+                Text(badge, leftX + 140, cy, contentW - 140, 22, metaFont, stale ? low : dim, true);
+            }
+            cy += 22;
+
             if (data == null)
             {
-                Write(Loading ? "Обновление…" : title == "Codex" ? "Нет данных в сеансах Codex" : "Откройте Antigravity для обновления", 14, 385, muted);
-                y += 32;
+                string empty = Loading ? "Обновление…"
+                    : title == "Codex" ? "Нет данных в сеансах Codex"
+                    : "Откройте Antigravity для обновления";
+                Text(empty, leftX, cy + 4, contentW, 24, font, muted);
+                y += cardH + CardGap;
                 return;
             }
+
+            // Column headers for clear separation of percent, reset timestamp, and countdown.
+            Text("Лимит", leftX, cy, 132, 18, colFont, dim);
+            Text("Остаток", leftX + 136, cy, 52, 18, colFont, dim, true);
+            Text("Сброс", leftX + 194, cy, 84, 18, colFont, dim, true);
+            Text("Через", leftX + 284, cy, 82, 18, colFont, dim, true);
+            cy += 24;
+
             foreach (var r in data.Rows)
             {
-                Write(r.Name, 14, 151, white);
-                Write(r.Reset <= now ? "—" : r.Percent, 165, 52, r.Left < 20 ? low : white, true, true);
-                Write(r.When(now), 220, 180, muted, false, true);
-                y += 32;
+                bool expired = r.Reset <= now;
+                bool isLow = !expired && r.Left < 20;
+                Text(r.Name, leftX, cy, 132, 22, font, softWhite);
+                Text(expired ? "—" : r.Percent, leftX + 136, cy, 52, 22, bold, isLow ? low : white, true);
+                Text(r.ResetDate, leftX + 194, cy, 84, 22, smallFont, muted, true);
+                Text(r.Countdown(now), leftX + 284, cy, 82, 22, smallFont, expired ? low : softWhite, true);
+                DrawBar(leftX, cy + 26, contentW, r.Left, expired);
+                cy += RowHeight;
             }
+            y += cardH + CardGap;
         }
+
         Section("Codex", Codex, false);
-        using var pen = new Pen(Color.FromArgb(74, 79, 77));
         if (filtered?.Rows.Length != 0)
-        {
-            g.DrawLine(pen, 16, y + 7, 398, y + 7);
-            y += 14;
             Section("Antigravity", filtered, Offline);
-        }
+
         if (!Options.ResetNews) return;
-        g.DrawLine(pen, 16, y + 7, 398, y + 7);
-        y += 14;
-        Write("Бонусные сбросы Codex", 14, 250, white, true);
-        using var link = new SolidBrush(Color.FromArgb(147, 222, 209));
-        using var underline = new Font(font, FontStyle.Underline);
-        format.Alignment = StringAlignment.Far;
-        g.DrawString("codex-reset.com", underline, link, new RectangleF(267, y, 133, 30), format);
-        y += 30;
+
+        int newsH = NewsCardHeight;
+        DrawCard(y, newsH);
+        int ny = y + 10;
+        Text("Бонусные сбросы Codex", leftX, ny, 230, 24, titleFont, white);
+        Text("codex-reset.com", leftX + 236, ny, contentW - 236, 24, linkFont, link, true);
+        ny += 24;
+
         if (News is not { } news)
         {
-            Write(NewsFailed ? "Источник недоступен" : "Загрузка прогноза…", 14, 386, muted);
+            Text(NewsFailed ? "Источник недоступен" : "Загрузка прогноза…", leftX, ny + 4, contentW, 24, font, muted);
             return;
         }
-        bool stale = NewsFailed || !news.Fresh(now);
-        Write(stale ? "Кэш" : news.Active(now) ? "Возможный сброс" : "Анонсы", 14, 151, muted);
-        Write(stale ? $"Данные за {news.Updated.LocalDateTime:dd.MM HH:mm}" : news.Schedule(now),
-            165, 235, stale || news.Active(now) ? low : white, false, true);
-        y += 32;
-        Write("Прогноз", 14, 140, muted);
-        Write(stale ? "Нет свежих данных" : $"24 ч   {news.Day}%      ·      48 ч   {news.TwoDays}%",
-            140, 260, white, true, true);
-        y += 32;
-        Write("Последний сброс", 14, 210, muted);
-        Write(news.Last?.LocalDateTime.ToString("dd.MM HH:mm") ?? "Нет данных", 220, 180, white, false, true);
+
+        g.DrawLine(innerLine, leftX, ny + 4, leftX + contentW, ny + 4);
+        ny += 10;
+
+        bool newsStale = NewsFailed || !news.Fresh(now);
+        Text(newsStale ? "Кэш" : news.Active(now) ? "Возможный сброс" : "Анонсы", leftX, ny, 140, 26, font, muted);
+        Text(newsStale ? $"Данные за {news.Updated.LocalDateTime:dd.MM HH:mm}" : news.Schedule(now),
+            leftX + 144, ny, contentW - 144, 26, smallFont, newsStale || news.Active(now) ? low : softWhite, true);
+        ny += 26;
+
+        Text("Прогноз", leftX, ny, 120, 26, font, muted);
+        if (newsStale)
+        {
+            Text("Нет свежих данных", leftX + 144, ny, contentW - 144, 26, smallFont, dim, true);
+        }
+        else
+        {
+            Text("24 ч", leftX + 168, ny, 40, 26, smallFont, dim, true);
+            Text($"{news.Day}%", leftX + 210, ny, 42, 26, bold, white, true);
+            g.DrawLine(innerLine, leftX + 264, ny + 7, leftX + 264, ny + 19);
+            Text("48 ч", leftX + 276, ny, 40, 26, smallFont, dim, true);
+            Text($"{news.TwoDays}%", leftX + 318, ny, 48, 26, bold, white, true);
+        }
+        ny += 26;
+
+        Text("Последний сброс", leftX, ny, 160, 26, font, muted);
+        Text(news.Last?.LocalDateTime.ToString("dd.MM HH:mm") ?? "Нет данных",
+            leftX + 170, ny, contentW - 170, 26, smallFont, softWhite, true);
     }
 }
 

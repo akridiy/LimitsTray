@@ -8,6 +8,15 @@ using System.Text.RegularExpressions;
 record Limit(string Name, double? Left, DateTimeOffset? Reset)
 {
     public string Percent => Left is not double p ? "—" : p is > 0 and < 1 ? "<1%" : $"{p:0}%";
+    public string ResetDate => Reset is DateTimeOffset end ? $"{end.LocalDateTime:dd.MM HH:mm}" : "—";
+    public string Countdown(DateTimeOffset now)
+    {
+        if (Reset is not DateTimeOffset end) return Left == null ? "Нет данных" : "Без срока";
+        if (end <= now) return "Ждём";
+        var t = TimeSpan.FromMinutes(Math.Ceiling((end - now).TotalMinutes));
+        return t.Days > 0 ? $"{t.Days} д {t.Hours} ч" :
+            t.Hours > 0 ? $"{t.Hours} ч {t.Minutes} мин" : $"{t.Minutes} мин";
+    }
     public string When(DateTimeOffset now)
     {
         if (Reset is not DateTimeOffset end) return Left == null ? "Нет данных" : "Срок не указан";
