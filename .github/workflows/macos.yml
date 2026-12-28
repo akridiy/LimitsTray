@@ -1,0 +1,120 @@
+name: macOS
+on:
+  push:
+    branches: [main, 'feat/**']
+    tags: ['macos-v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run unit tests (synthetic data)
+        working-directory: macos
+        run: swift test
+
+      - name: Build Release universal binary (arm64 + x86_64)
+        working-directory: macos
+        run: |
+          swift build -c release --arch arm64 --arch x86_64
+          BIN_PATH="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/LimitsTray"
+          echo "BIN_PATH=$BIN_PATH" >> "$GITHUB_ENV"
+          lipo -info "$BIN_PATH"
+          lipo -archs "$BIN_PATH" | grep -q "arm64"
+          lipo -archs "$BIN_PATH" | grep -q "x86_64"
+
+      - name: Package LimitsTray.app and ZIP
+        run: |
+          APP_DIR="dist-macos/LimitsTray.app"
+          mkdir -p "$APP_DIR/Contents/MacOS"
+          cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/LimitsTray"
+          cp macos/App/Info.plist "$APP_DIR/Contents/Info.plist"
+          printf "APPL????" > "$APP_DIR/Contents/PkgInfo"
+          chmod +x "$APP_DIR/Contents/MacOS/LimitsTray"
+
+          # Ad hoc sign (no Developer ID certificate configured) and verify signature.
+          codesign --force --deep --sign - "$APP_DIR"
+          codesign --verify --deep --strict --verbose=2 "$APP_DIR"
+
+          # Verify app launches and exits cleanly (headless check on CI runner).
+          "$APP_DIR/Contents/MacOS/LimitsTray" &
+          APP_PID=$!
+          sleep 2
+          if ! kill -0 "$APP_PID" 2>/dev/null; then
+            echo "App exited prematurely"
+            exit 1
+          fi
+          kill "$APP_PID"
+          wait "$APP_PID" 2>/dev/null || true
+
+          # Archive preserving bundle structure via ditto.
+          VERSION="1.1.0"
+          ZIP_NAME="LimitsTray-${VERSION}-macOS-universal.zip"
+          ditto -c -k --keepParent "$APP_DIR" "dist-macos/${ZIP_NAME}"
+          (cd dist-macos && shasum -a 256 "${ZIP_NAME}" > "${ZIP_NAME}.sha256")
+          cat "dist-macos/${ZIP_NAME}.sha256"
+
+          # Sanity-check unzipped bundle.
+          mkdir -p verify-unzip
+          ditto -x -k "dist-macos/${ZIP_NAME}" verify-unzip
+          lipo -info verify-unzip/LimitsTray.app/Contents/MacOS/LimitsTray
+          codesign --verify --deep --strict verify-unzip/LimitsTray.app
+          rm -rf verify-unzip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LimitsTray-macOS-universal
+          path: |
+            dist-macos/LimitsTray-1.1.0-macOS-universal.zip
+            dist-macos/LimitsTray-1.1.0-macOS-universal.zip.sha256
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/macos-v') && github.repository == 'akridiy/LimitsTray'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: LimitsTray-macOS-universal
+          path: release-assets
+
+      - name: Publish macOS GitHub Release (keep Windows as latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#macos-v}"
+          ZIP="release-assets/LimitsTray-${VERSION}-macOS-universal.zip"
+          SHA_FILE="${ZIP}.sha256"
+          SHA="$(awk '{print $1}' "$SHA_FILE")"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; refusing to overwrite."
+            exit 1
+          fi
+
+          cat > release-notes.md <<EOF
+          Native macOS menu bar app for Codex and Google Antigravity quotas (universal binary: Apple Silicon \`arm64\` + Intel \`x86_64\`, macOS 13+).
+
+          - **Interface language:** Russian (matching Windows 1.1.0).
+          - **Install:** Unzip \`LimitsTray-${VERSION}-macOS-universal.zip\` and drag \`LimitsTray.app\` to \`/Applications\`.
+          - **Signing status:** Ad hoc signed (not notarized with Developer ID). Gatekeeper may show an unidentified-developer warning on first launch — right-click the app and choose **Open** (or allow it in **System Settings → Privacy & Security**). Do not disable Gatekeeper globally.
+          - **SHA-256:** \`${SHA}\`
+
+          ### Verification notes
+          - Built and unit-tested on GitHub Actions \`macos-latest\` with synthetic data (\`arm64\` and \`x86_64\` verified via \`lipo\`, bundle signature verified via \`codesign --verify --deep --strict\`).
+          - Local \`Antigravity\` daemon discovery (\`~/.gemini/antigravity/daemon/hub_*.json\`, \`language_server_macos*\`) and interactive popover UI were **not** verified against a live signed-in macOS Antigravity installation or Intel Mac hardware.
+          EOF
+
+          gh release create "$TAG" "$ZIP" "$SHA_FILE" \
+            --title "LimitsTray ${VERSION} for macOS" \
+            --notes-file release-notes.md \
+            --latest=false

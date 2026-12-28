@@ -1,0 +1,98 @@
+import Foundation
+
+public struct Limit: Codable, Equatable, Sendable {
+    public let name: String
+    public let left: Double?
+    public let reset: Date?
+
+    public init(name: String, left: Double?, reset: Date?) {
+        self.name = name
+        self.left = left
+        self.reset = reset
+    }
+
+    public var percentText: String {
+        guard let p = left else { return "—" }
+        if p > 0 && p < 1 { return "<1%" }
+        return String(format: "%.0f%%", p)
+    }
+
+    public func when(now: Date, timeZone: TimeZone = .current) -> String {
+        guard let end = reset else {
+            return left == nil ? "Нет данных" : "Срок не указан"
+        }
+        if end <= now {
+            return "Ждём обновления"
+        }
+        let totalMinutes = Int(ceil(end.timeIntervalSince(now) / 60.0))
+        let days = totalMinutes / (24 * 60)
+        let hours = (totalMinutes % (24 * 60)) / 60
+        let minutes = totalMinutes % 60
+        let delta: String
+        if days > 0 {
+            delta = "\(days) д \(hours) ч"
+        } else if hours > 0 {
+            delta = "\(hours) ч \(minutes) мин"
+        } else {
+            delta = "\(minutes) мин"
+        }
+        return "\(DateFormatting.dayMonthTime(end, timeZone: timeZone))   ·   \(delta)"
+    }
+}
+
+public struct Snapshot: Codable, Equatable, Sendable {
+    public let at: Date
+    public let rows: [Limit]
+
+    public init(at: Date, rows: [Limit]) {
+        self.at = at
+        self.rows = rows
+    }
+
+    public func isStale(now: Date, maxAge: TimeInterval = 1800) -> Bool {
+        return now.timeIntervalSince(at) > maxAge
+    }
+}
+
+public enum DateFormatting {
+    public static func dayMonthTime(_ date: Date, timeZone: TimeZone = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "dd.MM HH:mm"
+        return formatter.string(from: date)
+    }
+
+    public static func timeOnly(_ date: Date, timeZone: TimeZone = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
+    }
+
+    public static func parseISO8601(_ string: String?) -> Date? {
+        guard let string = string, !string.isEmpty else { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = fractional.date(from: string) { return d }
+
+        let standard = ISO8601DateFormatter()
+        standard.formatOptions = [.withInternetDateTime]
+        return standard.date(from: string)
+    }
+
+    public static func makeEncoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }
+
+    public static func makeDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+}
