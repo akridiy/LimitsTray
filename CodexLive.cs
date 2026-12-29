@@ -11,7 +11,7 @@ record CodexCommand(string FileName, string[] Arguments, bool UsesCmdShim = fals
 
 static class CodexLive
 {
-    public const string ClientVersion = "1.3.0";
+    public const string ClientVersion = "1.3.1";
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(8);
     static readonly char[] ForbiddenShimChars = ['\0', '\r', '\n', '"', '&', '|', '^', '<', '>', '%'];
 

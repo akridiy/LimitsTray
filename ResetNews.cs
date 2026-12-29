@@ -15,7 +15,7 @@ sealed record ResetNews(DateTimeOffset Updated, DateTimeOffset? Last, int Day, i
     {
         NextCheck = DateTimeOffset.UtcNow.AddMinutes(15);
         using var request = new HttpRequestMessage(HttpMethod.Get, Site + "api/forecast");
-        request.Headers.UserAgent.ParseAdd("LimitsTray/1.3.0 (+https://github.com/akridiy/LimitsTray)");
+        request.Headers.UserAgent.ParseAdd("LimitsTray/1.3.1 (+https://github.com/akridiy/LimitsTray)");
         using var response = await client.SendAsync(request, token).ConfigureAwait(false);
         if (response.Headers.RetryAfter is { } retry)
         {

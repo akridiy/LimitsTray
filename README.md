@@ -43,7 +43,7 @@ In Settings, check the item ending in **(codex-reset.com)** to enable native not
 - The last reported reset may apply only to some accounts. Check your own quota above. The first successful check sets a baseline. Later announcements and confirmations can trigger notifications.
 - Click the source link or a notification to open the tracker. If data is stale, the widget hides the forecast.
 
-While enabled, the widget requests the public forecast over HTTPS every 15 minutes and respects `Retry-After`. The provider sees your IP address and the app version (`LimitsTray/1.3.0`). The request contains no account details, tokens, logs, or personal quotas. Turning this option off stops the requests. On Windows, running the optional diagnostic command `--check-resets` explicitly requests one forecast and writes `resets.png`.
+While enabled, the widget requests the public forecast over HTTPS every 15 minutes and respects `Retry-After`. The provider sees your IP address and the app version (`LimitsTray/1.3.1`). The request contains no account details, tokens, logs, or personal quotas. Turning this option off stops the requests. On Windows, running the optional diagnostic command `--check-resets` explicitly requests one forecast and writes `resets.png`.
 
 ## Data, privacy, and limitations
 
