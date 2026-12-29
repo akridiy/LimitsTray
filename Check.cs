@@ -8,6 +8,7 @@ static class Check
         CheckResetNews();
         CheckBurnRate();
         CheckCodexLive().GetAwaiter().GetResult();
+        CheckLocalization();
         var s = Sources.ParseCodex("""
         {"type":"event_msg","timestamp":"2026-01-01T00:00:00Z","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":4,"window_minutes":300,"resets_at":1767229200},"secondary":{"used_percent":1,"window_minutes":10080}}}}
         """)!;
@@ -34,6 +35,134 @@ static class Check
         if (!limits.Select(l => l.Name).SequenceEqual(["Gemini · 5 часов", "Gemini · Сутки", "Gemini · Неделя", "Claude"])
             || limits[0].Left != 100 || limits[2].Left != 19 || Sources.Quotas([], models).Length != 2)
             throw new Exception("Shared quota windows");
+    }
+
+    static void AssertLoc(bool condition, string message)
+    {
+        if (!condition) throw new Exception("Localization: " + message);
+    }
+
+    static void CheckLocalization()
+    {
+        var ru = System.Globalization.CultureInfo.GetCultureInfo("ru-RU");
+        var en = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        var de = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+        var tzPlus5 = TimeZoneInfo.CreateCustomTimeZone("UTC+05", TimeSpan.FromHours(5), "UTC+05", "UTC+05");
+        var nowUtc = new DateTimeOffset(2026, 12, 29, 5, 35, 0, TimeSpan.Zero); // 10:35 +05:00
+
+        // 1. Default selection and legacy preservation.
+        string tmpDir = Path.Combine(Path.GetTempPath(), $"limitstray-loc-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpDir);
+        string cfg = Path.Combine(tmpDir, "settings.json");
+        try
+        {
+            AssertLoc(Settings.Load(cfg, ru).Language == "ru", "new config on ru-RU defaults to ru");
+            AssertLoc(Settings.Load(cfg, en).Language == "en", "new config on en-US defaults to en");
+            AssertLoc(Settings.Load(cfg, de).Language == "en", "new config on non-ru defaults to en");
+
+            File.WriteAllText(cfg, """{"HideEmpty":true,"ResetNews":false,"Hidden":[]}""");
+            AssertLoc(Settings.Load(cfg, en).Language == "ru", "legacy config without Language preserves ru");
+
+            File.WriteAllText(cfg, """{"Language":"fr","Hidden":[]}""");
+            AssertLoc(Settings.Load(cfg, en).Language == "ru", "invalid Language falls back to ru");
+
+            File.WriteAllText(cfg, """{"Language":"EN","Hidden":[]}""");
+            AssertLoc(Settings.Load(cfg, ru).Language == "en", "uppercase EN normalized to en");
+
+            // 2. Persistence across restart, including EN on Russian OS.
+            var enCfg = new Settings { Language = "en", ResetNews = true };
+            enCfg.Save(cfg);
+            var reloadedEn = Settings.Load(cfg, ru);
+            AssertLoc(reloadedEn.Language == "en" && reloadedEn.ResetNews, "EN persists on ru-RU OS");
+
+            var ruCfg = new Settings { Language = "ru" };
+            ruCfg.Save(cfg);
+            AssertLoc(Settings.Load(cfg, en).Language == "ru", "RU persists on en-US OS");
+        }
+        finally
+        {
+            if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true);
+        }
+
+        // 3. Reset date/time formatting and timezone stability.
+        var futureLimit = new Limit("5 часов", 20, nowUtc.AddMinutes(90)); // 12:05 +05:00
+        AssertLoc(futureLimit.FormatResetDate("ru", tzPlus5) == "29.12 12:05", "RU reset date");
+        AssertLoc(futureLimit.FormatResetDate("en", tzPlus5) == "Dec 29, 12:05", "EN reset date");
+        AssertLoc(futureLimit.Countdown(nowUtc, "ru") == "1 ч 30 мин", "RU countdown");
+        AssertLoc(futureLimit.Countdown(nowUtc, "en") == "1h 30m", "EN countdown");
+        AssertLoc(futureLimit.When(nowUtc, "en", tzPlus5) == "Dec 29, 12:05   ·   1h 30m", "EN when");
+        AssertLoc(futureLimit.Countdown(nowUtc.AddHours(2), "ru") == "Ждём", "RU expired countdown");
+        AssertLoc(futureLimit.Countdown(nowUtc.AddHours(2), "en") == "Pending", "EN expired countdown");
+        AssertLoc(futureLimit.When(nowUtc.AddHours(2), "en") == "Waiting for refresh", "EN expired when");
+        AssertLoc(new Limit("N", null, null).Countdown(nowUtc, "en") == "No data", "EN null data countdown");
+        AssertLoc(new Limit("N", 50, null).Countdown(nowUtc, "en") == "No expiry", "EN no reset countdown");
+
+        // 4. Decimal separator in rate formatting.
+        AssertLoc(BurnStore.FormatRate(2.5, "ru") == "2,5", "RU decimal separator comma");
+        AssertLoc(BurnStore.FormatRate(2.5, "en") == "2.5", "EN decimal separator dot");
+        AssertLoc(BurnStore.FormatRate(8.0, "ru") == "8" && BurnStore.FormatRate(8.0, "en") == "8", "integer rate");
+
+        // 5. 0%, 100%, <1%, missing percent formatting.
+        AssertLoc(new Limit("A", 0, null).Percent == "0%", "0% formatting");
+        AssertLoc(new Limit("A", 100, null).Percent == "100%", "100% formatting");
+        AssertLoc(new Limit("A", 0.4, null).Percent == "<1%", "<1% formatting");
+        AssertLoc(new Limit("A", null, null).Percent == "—", "null formatting");
+
+        // 6. Forecast EN/RU strings & no "insufficient data" jargon.
+        var emptyStore = new BurnStore();
+        var unkEn = emptyStore.Evaluate("codex", new("5 часов", 20, nowUtc.AddHours(3)), nowUtc, "en");
+        AssertLoc(unkEn.Status == BurnStatus.Unknown, "unknown status");
+        AssertLoc(unkEn.Line1 == "Forecast unavailable" && unkEn.Line2 == "Forecast unavailable", "EN unavailable forecast lines");
+        AssertLoc(!unkEn.Line1.Contains("insufficient", StringComparison.OrdinalIgnoreCase) &&
+                  !unkEn.Line2.Contains("insufficient", StringComparison.OrdinalIgnoreCase), "no insufficient data wording");
+        AssertLoc(unkEn.SimpleText(nowUtc, tzPlus5, "en") == "Forecast unavailable", "EN simple unavailable");
+        AssertLoc(unkEn.SimpleText(nowUtc, tzPlus5, "ru") == "Прогноз недоступен", "RU simple unavailable");
+
+        var crit = new BurnForecast(BurnStatus.Critical, 6, 3 + 20.0 / 60.0, -5, 0.5, false, 6, 6, "", "");
+        AssertLoc(crit.SimpleText(nowUtc, tzPlus5, "en") == "About 3h 20m left at this pace (until 13:55)",
+            $"EN short runway: {crit.SimpleText(nowUtc, tzPlus5, "en")}");
+        AssertLoc(crit.SimpleText(nowUtc, tzPlus5, "ru") == "Хватит примерно на 3 ч 20 мин (до 13:55)",
+            $"RU short runway: {crit.SimpleText(nowUtc, tzPlus5, "ru")}");
+        var longCrit = new BurnForecast(BurnStatus.Critical, 1, 51, -10, 5, false, 1, 1, "", "");
+        AssertLoc(longCrit.SimpleText(nowUtc, tzPlus5, "en") == "About 2d 3h left at this pace (until Dec 31, 13:35)",
+            $"EN long runway: {longCrit.SimpleText(nowUtc, tzPlus5, "en")}");
+        var ok = new BurnForecast(BurnStatus.Ok, 2, 10, 12, 0, false, 2, 2, "", "");
+        AssertLoc(ok.SimpleText(nowUtc, tzPlus5, "en") == "Lasts until reset", "EN ok simple text");
+        AssertLoc(ok.SimpleText(nowUtc, tzPlus5, "ru") == "Хватит до сброса", "RU ok simple text");
+
+        // 7. Window label localization keeps product/model names intact and CLI parse keys stable.
+        AssertLoc(L.WindowName("5 часов", "en") == "5 hours", "window 5h");
+        AssertLoc(L.WindowName("Неделя", "en") == "Weekly", "window weekly");
+        AssertLoc(L.WindowName("Сутки", "en") == "Daily", "window daily");
+        AssertLoc(L.WindowName("Основной", "en") == "Primary", "window primary");
+        AssertLoc(L.WindowName("Дополнительный", "en") == "Secondary", "window secondary");
+        AssertLoc(L.WindowName("Gemini · 5 часов", "en") == "Gemini · 5 hours", "group window");
+        AssertLoc(L.WindowName("Claude", "en") == "Claude", "model name unchanged");
+        AssertLoc(L.WindowName("12 ч", "en") == "12 h", "hours unit");
+        AssertLoc(L.WindowName("45 мин", "en") == "45 min", "minutes unit");
+        AssertLoc(L.WindowName("5 часов", "ru") == "5 часов", "RU window unchanged");
+
+        var parsedLive = CodexLive.ParseRateLimitsResult(JsonNode.Parse("""
+        {"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":80,"windowDurationMins":300,"resetsAt":1798533300}}}}
+        """), nowUtc);
+        AssertLoc(parsedLive != null && parsedLive.Rows[0].Name == "5 часов" && parsedLive.Rows[0].Percent == "20%",
+            "CLI parse key stability");
+
+        // 8. ResetNews localized schedule & notifications.
+        var idleNews = new ResetNews(nowUtc, nowUtc.AddHours(-2), 10, 20, false, null, null, null);
+        AssertLoc(idleNews.Schedule(nowUtc, "en") == "No active alerts", "EN no active alerts");
+        AssertLoc(idleNews.Schedule(nowUtc, "ru") == "Нет активных анонсов", "RU no active alerts");
+        var watchNews = new ResetNews(nowUtc.AddMinutes(10), idleNews.Last, 15, 25, true,
+            nowUtc.AddHours(1), nowUtc.AddHours(2), null);
+        var watchNoteEn = watchNews.Notification(idleNews, nowUtc.AddMinutes(10), "en", tzPlus5);
+        var watchNoteRu = watchNews.Notification(idleNews, nowUtc.AddMinutes(10), "ru", tzPlus5);
+        AssertLoc(watchNoteEn == "Possible Codex reset. Dec 29, 11:35 – Dec 29, 12:35", $"EN watch note: {watchNoteEn}");
+        AssertLoc(watchNoteRu == "Возможен сброс Codex. 29.12 11:35 – 29.12 12:35", $"RU watch note: {watchNoteRu}");
+        var doneNews = watchNews with { Updated = nowUtc.AddMinutes(20), Watch = false, Last = nowUtc.AddMinutes(15) };
+        AssertLoc(doneNews.Notification(watchNews, nowUtc.AddMinutes(20), "en", tzPlus5) ==
+            "Codex reset detected at 10:50. Check your limits.", "EN reset note");
+        AssertLoc(doneNews.Notification(watchNews, nowUtc.AddMinutes(20), "ru", tzPlus5) ==
+            "Зафиксирован сброс Codex в 10:50. Проверьте свои лимиты.", "RU reset note");
     }
 
     static void Assert(bool condition, string message)

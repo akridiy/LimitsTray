@@ -21,7 +21,19 @@ The widget shows the last known values immediately, then checks for updates. It 
 3. Launch **LimitsTray** on macOS 13 (Ventura) or later (Apple Silicon or Intel). Because the app is ad hoc signed and not notarized with Developer ID, Gatekeeper may warn on first launch: right-click **LimitsTray.app** and choose **Open**, or allow it in **System Settings → Privacy & Security**. Do not disable Gatekeeper globally.
 4. Right-click (or Control-click) the ring icon in the menu bar to open settings or quit.
 
-The interface is in Russian. In Settings, you can start the widget at sign-in, toggle the quota burn-rate forecast, clear burn-rate history, hide models with no quota data, or choose which Antigravity models to display. Startup is off by default.
+On Windows, the interface supports **English (`EN`)** and **Russian (`RU`)**. Switch between them in **Settings → Language** (`Настройки → Язык`); the UI updates immediately without restarting, and the selection persists in `settings.json`. Existing configurations and Russian OS locales default to Russian (`RU`), while new configurations on non-Russian locales default to English (`EN`). Product and model names (`Codex`, `Antigravity`, `LimitsTray`, etc.) stay unchanged.
+
+In Settings, you can start the widget at sign-in, toggle the quota burn-rate forecast, clear burn-rate history, hide models with no quota data, switch theme (`Dark`/`Light`), change language (`EN`/`RU`), or choose which Antigravity models to display. Startup is off by default.
+
+## Changelog (local candidate)
+
+- **Windows EN/RU localization (on top of 1.3.0 / `6071e10`)**:
+  - Added `Language` setting (`en` / `ru`) with live switching in **Settings → Language**, persistence in `settings.json`, Russian default for existing/legacy configs and Russian OS locales, and English default for new configs on non-Russian locales.
+  - Localized tooltip headings, column labels (`Limit`, `Remaining`, `Resets at`, `In`), status badges (`Live`, `Cached`, `Logs (not live)`, `Stale`), empty states, burn-rate forecast messages (`About … left at this pace`, `Lasts until reset`, `Forecast unavailable`), reset news card and notifications, tray tooltip, context menu, and error dialogs.
+  - Kept canonical internal window keys, brand/model names, API payloads, quota calculations, caching, and security behavior unchanged.
+  - Formatted dates and decimal separators per active language while keeping reset timestamps in the local system timezone.
+  - Added deterministic EN/RU checks in `Check.cs` (`--test`) with no external network calls.
+- **macOS localization status**: Pending — macOS build/compiler is unavailable on Windows, and the previously reported macOS `BurnRate.swift` compile issue is not verified or concealed here.
 
 ## Optional Codex reset alerts
 

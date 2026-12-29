@@ -102,6 +102,7 @@ sealed class Tip : Form
         };
 
         var now = DateTimeOffset.Now;
+        string lang = Options.Language;
         int y = OuterPad;
         int cardW = WidthDip - OuterPad * 2;
         int leftX = OuterPad + CardPadX;
@@ -146,50 +147,50 @@ sealed class Tip : Form
                 bool isCache = offline || data.Source == SourceKind.Cache;
                 bool expiredAny = data.HasExpiredReset(now);
                 bool stale = isLogs || isCache || failed || expiredAny || (now - data.At).TotalMinutes > 30;
-                string stamp = $"{data.At.LocalDateTime:dd.MM HH:mm}";
-                string badge = isLogs ? $"Логи (не live) · {stamp}"
-                    : isCache ? $"Кэш · {stamp}"
-                    : stale ? $"Устарело · {stamp}"
+                string stamp = L.FormatDateTime(data.At, lang);
+                string badge = isLogs ? L.T(lang, $"Логи (не live) · {stamp}", $"Logs (not live) · {stamp}")
+                    : isCache ? L.T(lang, $"Кэш · {stamp}", $"Cached · {stamp}")
+                    : stale ? L.T(lang, $"Устарело · {stamp}", $"Stale · {stamp}")
                     : data.Source == SourceKind.Live ? $"Live · {stamp}"
-                    : $"Данные {stamp}";
+                    : L.T(lang, $"Данные {stamp}", $"Data {stamp}");
                 Text(badge, leftX + 140, cy, contentW - 140, 22, metaFont, stale ? low : dim, true);
             }
             cy += 22;
 
             if (data == null)
             {
-                string empty = Loading ? "Обновление…"
-                    : title == "Codex" && CodexAuthBlocked ? "Codex требует входа или недоступен"
-                    : title == "Codex" && CodexLiveFailed ? "Нет live-данных Codex"
-                    : title == "Codex" ? "Нет данных в сеансах Codex"
-                    : "Откройте Antigravity для обновления";
+                string empty = Loading ? L.T(lang, "Обновление…", "Refreshing…")
+                    : title == "Codex" && CodexAuthBlocked ? L.T(lang, "Codex требует входа или недоступен", "Codex requires sign-in or is unavailable")
+                    : title == "Codex" && CodexLiveFailed ? L.T(lang, "Нет live-данных Codex", "No live Codex data")
+                    : title == "Codex" ? L.T(lang, "Нет данных в сеансах Codex", "No data in Codex sessions")
+                    : L.T(lang, "Откройте Antigravity для обновления", "Open Antigravity to refresh");
                 Text(empty, leftX, cy + 4, contentW, 24, font, muted);
                 y += cardH + CardGap;
                 return;
             }
 
             // Column headers for clear separation of percent, reset timestamp, and countdown.
-            Text("Лимит", leftX, cy, 132, 18, colFont, dim);
-            Text("Остаток", leftX + 136, cy, 52, 18, colFont, dim, true);
-            Text("Сброс", leftX + 194, cy, 84, 18, colFont, dim, true);
-            Text("Через", leftX + 284, cy, 82, 18, colFont, dim, true);
+            Text(L.T(lang, "Лимит", "Limit"), leftX, cy, 122, 18, colFont, dim);
+            Text(L.T(lang, "Остаток", "Remaining"), leftX + 124, cy, 66, 18, colFont, dim, true);
+            Text(L.T(lang, "Сброс", "Resets at"), leftX + 192, cy, 94, 18, colFont, dim, true);
+            Text(L.T(lang, "Через", "In"), leftX + 288, cy, 78, 18, colFont, dim, true);
             cy += 24;
 
             foreach (var r in data.Rows)
             {
                 bool expired = r.Reset <= now;
                 bool isLow = !expired && r.Left < 20;
-                Text(r.Name, leftX, cy, 132, 22, font, softWhite);
-                Text(expired ? "—" : r.Percent, leftX + 136, cy, 52, 22, bold, isLow ? low : white, true);
-                Text(r.ResetDate, leftX + 194, cy, 84, 22, smallFont, muted, true);
-                Text(r.Countdown(now), leftX + 284, cy, 82, 22, smallFont, expired ? low : softWhite, true);
+                Text(L.WindowName(r.Name, lang), leftX, cy, 122, 22, font, softWhite);
+                Text(expired ? "—" : r.Percent, leftX + 124, cy, 66, 22, bold, isLow ? low : white, true);
+                Text(r.FormatResetDate(lang), leftX + 192, cy, 94, 22, smallFont, muted, true);
+                Text(r.Countdown(now, lang), leftX + 288, cy, 78, 22, smallFont, expired ? low : softWhite, true);
                 DrawBar(leftX, cy + 26, contentW, r.Left, expired);
                 if (Options.ShowForecast && r.Left != null)
                 {
                     bool disconnected = offline || failed || data.Source != SourceKind.Live || data.IsStale(now);
                     string line = disconnected && !expired
-                        ? "Прогноз недоступен"
-                        : History.Evaluate(sourceKey, r, now).SimpleText(now);
+                        ? L.T(lang, "Прогноз недоступен", "Forecast unavailable")
+                        : History.Evaluate(sourceKey, r, now, lang).SimpleText(now, lang: lang);
                     Text(line, leftX, cy + 33, contentW, 15, metaFont, muted);
                 }
                 cy += RowHeight(r);
@@ -206,13 +207,16 @@ sealed class Tip : Form
         int newsH = NewsCardHeight;
         DrawCard(y, newsH);
         int ny = y + 10;
-        Text("Бонусные сбросы Codex", leftX, ny, 230, 24, titleFont, white);
+        Text(L.T(lang, "Бонусные сбросы Codex", "Codex bonus resets"), leftX, ny, 230, 24, titleFont, white);
         Text("codex-reset.com", leftX + 236, ny, contentW - 236, 24, linkFont, link, true);
         ny += 24;
 
         if (News is not { } news)
         {
-            Text(NewsFailed ? "Источник недоступен" : "Загрузка прогноза…", leftX, ny + 4, contentW, 24, font, muted);
+            Text(NewsFailed
+                ? L.T(lang, "Источник недоступен", "Source unavailable")
+                : L.T(lang, "Загрузка прогноза…", "Loading forecast…"),
+                leftX, ny + 4, contentW, 24, font, muted);
             return;
         }
 
@@ -220,28 +224,35 @@ sealed class Tip : Form
         ny += 10;
 
         bool newsStale = NewsFailed || !news.Fresh(now);
-        Text(newsStale ? "Кэш" : news.Active(now) ? "Возможный сброс" : "Анонсы", leftX, ny, 140, 26, font, muted);
-        Text(newsStale ? $"Данные за {news.Updated.LocalDateTime:dd.MM HH:mm}" : news.Schedule(now),
+        Text(newsStale ? L.T(lang, "Кэш", "Cached")
+            : news.Active(now) ? L.T(lang, "Возможный сброс", "Possible reset")
+            : L.T(lang, "Анонсы", "Alerts"),
+            leftX, ny, 140, 26, font, muted);
+        Text(newsStale
+            ? L.T(lang, $"Данные за {L.FormatDateTime(news.Updated, lang)}", $"Data from {L.FormatDateTime(news.Updated, lang)}")
+            : news.Schedule(now, lang),
             leftX + 144, ny, contentW - 144, 26, smallFont, newsStale || news.Active(now) ? low : softWhite, true);
         ny += 26;
 
-        Text("Прогноз", leftX, ny, 120, 26, font, muted);
+        Text(L.T(lang, "Прогноз", "Forecast"), leftX, ny, 120, 26, font, muted);
         if (newsStale)
         {
-            Text("Нет свежих данных", leftX + 144, ny, contentW - 144, 26, smallFont, dim, true);
+            Text(L.T(lang, "Нет свежих данных", "No fresh data"), leftX + 144, ny, contentW - 144, 26, smallFont, dim, true);
         }
         else
         {
-            Text("24 ч", leftX + 168, ny, 40, 26, smallFont, dim, true);
+            Text(L.T(lang, "24 ч", "24h"), leftX + 168, ny, 40, 26, smallFont, dim, true);
             Text($"{news.Day}%", leftX + 210, ny, 42, 26, bold, white, true);
             g.DrawLine(innerLine, leftX + 264, ny + 7, leftX + 264, ny + 19);
-            Text("48 ч", leftX + 276, ny, 40, 26, smallFont, dim, true);
+            Text(L.T(lang, "48 ч", "48h"), leftX + 276, ny, 40, 26, smallFont, dim, true);
             Text($"{news.TwoDays}%", leftX + 318, ny, 48, 26, bold, white, true);
         }
         ny += 26;
 
-        Text("Последний сброс", leftX, ny, 160, 26, font, muted);
-        Text(news.Last?.LocalDateTime.ToString("dd.MM HH:mm") ?? "Нет данных",
+        Text(L.T(lang, "Последний сброс", "Last reset"), leftX, ny, 160, 26, font, muted);
+        Text(news.Last is { } lastReset
+            ? L.FormatDateTime(lastReset, lang)
+            : L.T(lang, "Нет данных", "No data"),
             leftX + 170, ny, contentW - 170, 26, smallFont, softWhite, true);
     }
 }
@@ -425,12 +436,12 @@ static class Program
             }
             inFlightRefresh = RunRefresh(fromHover);
         }
-        var settings = new ToolStripMenuItem("Настройки");
-        menu.Items.Add(settings);
-        var startup = new ToolStripMenuItem("Запускать вместе с Windows");
-        settings.DropDownItems.Add(startup);
-        startup.Click += (_, _) => Settings.UpdateStartup(startup, true);
         var options = tip.Options;
+        var settings = new ToolStripMenuItem();
+        menu.Items.Add(settings);
+        var startup = new ToolStripMenuItem();
+        settings.DropDownItems.Add(startup);
+        startup.Click += (_, _) => Settings.UpdateStartup(startup, true, options.Language);
         using var newsTimer = new System.Windows.Forms.Timer { Interval = 30000 };
         CancellationTokenSource? pending = null;
         async void CheckNews(object? sender, EventArgs e)
@@ -442,7 +453,7 @@ static class Program
             {
                 var next = await ResetNews.Fetch(request.Token);
                 if (request.IsCancellationRequested) return;
-                string? notice = next.Notification(tip.News, DateTimeOffset.Now);
+                string? notice = next.Notification(tip.News, DateTimeOffset.Now, options.Language);
                 tip.News = next;
                 tip.NewsFailed = false;
                 if (notice != null)
@@ -459,8 +470,7 @@ static class Program
         }
         newsTimer.Tick += CheckNews;
         tray.BalloonTipClicked += (_, _) => Tip.OpenSource();
-        var news = new ToolStripMenuItem("Сбросы Codex и уведомления (codex-reset.com)")
-            { CheckOnClick = true, Checked = options.ResetNews };
+        var news = new ToolStripMenuItem { CheckOnClick = true, Checked = options.ResetNews };
         news.Click += (_, _) =>
         {
             options.ResetNews = news.Checked;
@@ -475,8 +485,7 @@ static class Program
             tip.ResizeTip();
         };
         settings.DropDownItems.Add(news);
-        var forecastItem = new ToolStripMenuItem("Прогноз расхода квот")
-            { Checked = options.ShowForecast, CheckOnClick = true };
+        var forecastItem = new ToolStripMenuItem { Checked = options.ShowForecast, CheckOnClick = true };
         forecastItem.Click += (_, _) =>
         {
             options.ShowForecast = forecastItem.Checked;
@@ -484,15 +493,14 @@ static class Program
             tip.ResizeTip();
         };
         settings.DropDownItems.Add(forecastItem);
-        var clearHistory = new ToolStripMenuItem("Очистить историю расхода");
+        var clearHistory = new ToolStripMenuItem();
         clearHistory.Click += (_, _) =>
         {
             tip.History.Clear();
             tip.ResizeTip();
         };
         settings.DropDownItems.Add(clearHistory);
-        var empty = new ToolStripMenuItem("Скрывать модели без данных")
-            { Checked = options.HideEmpty, CheckOnClick = true };
+        var empty = new ToolStripMenuItem { Checked = options.HideEmpty, CheckOnClick = true };
         empty.Click += (_, _) =>
         {
             options.HideEmpty = empty.Checked;
@@ -500,16 +508,11 @@ static class Program
             tip.ResizeTip();
         };
         settings.DropDownItems.Add(empty);
-        var themeMenu = new ToolStripMenuItem("Тема");
-        var themeChoices = new (string Label, string Value)[]
-        {
-            ("Тёмная", "dark"),
-            ("Светлая", "light")
-        };
+        var themeMenu = new ToolStripMenuItem();
         var themeItems = new List<(ToolStripMenuItem Item, string Value)>();
-        foreach (var (label, value) in themeChoices)
+        foreach (var value in new[] { "dark", "light" })
         {
-            var tItem = new ToolStripMenuItem(label) { Checked = Tip.IsDarkTheme(options.Theme) == (value == "dark") };
+            var tItem = new ToolStripMenuItem { Checked = Tip.IsDarkTheme(options.Theme) == (value == "dark") };
             tItem.Click += (_, _) =>
             {
                 options.Theme = value;
@@ -524,18 +527,63 @@ static class Program
             themeMenu.DropDownItems.Add(tItem);
         }
         settings.DropDownItems.Add(themeMenu);
+        var langMenu = new ToolStripMenuItem();
+        var langItems = new List<(ToolStripMenuItem Item, string Value)>();
+        var exitItem = new ToolStripMenuItem();
+        exitItem.Click += (_, _) => Application.Exit();
+        var antiHeader = new ToolStripMenuItem { Enabled = false };
+        void ApplyLanguage()
+        {
+            string lang = L.Normalize(options.Language);
+            options.Language = lang;
+            tray.Text = L.T(lang, "LimitsTray — лимиты Codex и Antigravity", "LimitsTray — Codex & Antigravity");
+            settings.Text = L.T(lang, "Настройки", "Settings");
+            startup.Text = L.T(lang, "Запускать вместе с Windows", "Start with Windows");
+            news.Text = L.T(lang, "Сбросы Codex и уведомления (codex-reset.com)", "Codex resets and alerts (codex-reset.com)");
+            forecastItem.Text = L.T(lang, "Прогноз расхода квот", "Quota burn-rate forecast");
+            clearHistory.Text = L.T(lang, "Очистить историю расхода", "Clear burn-rate history");
+            empty.Text = L.T(lang, "Скрывать модели без данных", "Hide models without data");
+            themeMenu.Text = L.T(lang, "Тема", "Theme");
+            foreach (var entry in themeItems)
+            {
+                entry.Item.Text = entry.Value == "dark"
+                    ? L.T(lang, "Тёмная", "Dark")
+                    : L.T(lang, "Светлая", "Light");
+                entry.Item.Checked = Tip.IsDarkTheme(options.Theme) == (entry.Value == "dark");
+            }
+            langMenu.Text = L.T(lang, "Язык", "Language");
+            foreach (var entry in langItems)
+                entry.Item.Checked = entry.Value == lang;
+            antiHeader.Text = L.T(lang, "Лимиты Antigravity", "Antigravity limits");
+            exitItem.Text = L.T(lang, "Выход", "Exit");
+            tip.ResizeTip();
+            if (tip.Visible) PositionTip();
+        }
+        foreach (var (label, value) in new[] { ("English (EN)", "en"), ("Русский (RU)", "ru") })
+        {
+            var lItem = new ToolStripMenuItem(label) { Checked = L.Normalize(options.Language) == value };
+            lItem.Click += (_, _) =>
+            {
+                options.Language = value;
+                options.Save();
+                ApplyLanguage();
+            };
+            langItems.Add((lItem, value));
+            langMenu.DropDownItems.Add(lItem);
+        }
+        settings.DropDownItems.Add(langMenu);
         settings.DropDownItems.Add(new ToolStripSeparator());
-        settings.DropDownItems.Add(new ToolStripMenuItem("Лимиты Antigravity") { Enabled = false });
+        settings.DropDownItems.Add(antiHeader);
         int fixedItems = settings.DropDownItems.Count;
         settings.DropDownOpening += (_, _) =>
         {
-            Settings.UpdateStartup(startup, false);
-            foreach (var entry in themeItems) entry.Item.Checked = Tip.IsDarkTheme(options.Theme) == (entry.Value == "dark");
+            Settings.UpdateStartup(startup, false, options.Language);
+            ApplyLanguage();
             var items = settings.DropDownItems;
             while (items.Count > fixedItems) items[fixedItems].Dispose();
             foreach (var row in tip.Anti?.Rows ?? [])
             {
-                var item = new ToolStripMenuItem(row.Name.Replace("&", "&&"))
+                var item = new ToolStripMenuItem(L.WindowName(row.Name, options.Language).Replace("&", "&&"))
                     { Checked = !options.Hidden.Contains(row.Name), CheckOnClick = true };
                 item.Click += (_, _) =>
                 {
@@ -547,7 +595,8 @@ static class Program
                 items.Add(item);
             }
         };
-        menu.Items.Add("Выход", null, (_, _) => Application.Exit());
+        menu.Items.Add(exitItem);
+        ApplyLanguage();
         menu.Opening += (_, _) => tip.Hide();
         void PositionTip()
         {

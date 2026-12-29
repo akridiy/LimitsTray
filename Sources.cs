@@ -8,23 +8,22 @@ using System.Text.RegularExpressions;
 record Limit(string Name, double? Left, DateTimeOffset? Reset)
 {
     public string Percent => Left is not double p ? "—" : p is > 0 and < 1 ? "<1%" : $"{p:0}%";
-    public string ResetDate => Reset is DateTimeOffset end ? $"{end.LocalDateTime:dd.MM HH:mm}" : "—";
-    public string Countdown(DateTimeOffset now)
+    public string ResetDate => FormatResetDate("ru");
+    public string FormatResetDate(string? lang, TimeZoneInfo? timeZone = null) =>
+        Reset is DateTimeOffset end ? L.FormatDateTime(end, lang, timeZone) : "—";
+    public string Countdown(DateTimeOffset now, string? lang = null)
     {
-        if (Reset is not DateTimeOffset end) return Left == null ? "Нет данных" : "Без срока";
-        if (end <= now) return "Ждём";
-        var t = TimeSpan.FromMinutes(Math.Ceiling((end - now).TotalMinutes));
-        return t.Days > 0 ? $"{t.Days} д {t.Hours} ч" :
-            t.Hours > 0 ? $"{t.Hours} ч {t.Minutes} мин" : $"{t.Minutes} мин";
+        if (Reset is not DateTimeOffset end)
+            return Left == null ? L.T(lang, "Нет данных", "No data") : L.T(lang, "Без срока", "No expiry");
+        if (end <= now) return L.T(lang, "Ждём", "Pending");
+        return L.FormatCountdown(end - now, lang);
     }
-    public string When(DateTimeOffset now)
+    public string When(DateTimeOffset now, string? lang = null, TimeZoneInfo? timeZone = null)
     {
-        if (Reset is not DateTimeOffset end) return Left == null ? "Нет данных" : "Срок не указан";
-        if (end <= now) return "Ждём обновления";
-        var t = TimeSpan.FromMinutes(Math.Ceiling((end - now).TotalMinutes));
-        var delta = t.Days > 0 ? $"{t.Days} д {t.Hours} ч" :
-            t.Hours > 0 ? $"{t.Hours} ч {t.Minutes} мин" : $"{t.Minutes} мин";
-        return $"{end.LocalDateTime:dd.MM HH:mm}   ·   {delta}";
+        if (Reset is not DateTimeOffset end)
+            return Left == null ? L.T(lang, "Нет данных", "No data") : L.T(lang, "Срок не указан", "No reset time");
+        if (end <= now) return L.T(lang, "Ждём обновления", "Waiting for refresh");
+        return $"{L.FormatDateTime(end, lang, timeZone)}   ·   {L.FormatCountdown(end - now, lang)}";
     }
 }
 enum SourceKind { Unknown, Live, FallbackLogs, Cache }

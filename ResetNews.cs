@@ -42,23 +42,25 @@ sealed record ResetNews(DateTimeOffset Updated, DateTimeOffset? Last, int Day, i
 
     public bool Fresh(DateTimeOffset now) => Updated >= now.AddHours(-1) && Updated <= now.AddMinutes(5);
     public bool Active(DateTimeOffset now) => Watch && (End == null || End > now);
-    public string Schedule(DateTimeOffset now)
+    public string Schedule(DateTimeOffset now, string? lang = null, TimeZoneInfo? timeZone = null)
     {
-        if (!Active(now)) return "Нет активных анонсов";
+        if (!Active(now)) return L.T(lang, "Нет активных анонсов", "No active alerts");
         if (Target is { } time && time > now)
-            return new Limit("", 0, time).When(now);
+            return new Limit("", 0, time).When(now, lang, timeZone);
         if (Start is { } a && End is { } b && a < b)
-            return $"{a.LocalDateTime:dd.MM HH:mm} – {b.LocalDateTime:dd.MM HH:mm}";
-        return "Время пока не указано";
+            return $"{L.FormatDateTime(a, lang, timeZone)} – {L.FormatDateTime(b, lang, timeZone)}";
+        return L.T(lang, "Время пока не указано", "Time not specified");
     }
 
-    public string? Notification(ResetNews? previous, DateTimeOffset now)
+    public string? Notification(ResetNews? previous, DateTimeOffset now, string? lang = null, TimeZoneInfo? timeZone = null)
     {
         if (previous == null || !Fresh(now) || Updated <= previous.Updated) return null;
         if (Last is { } last && last > (previous.Last ?? previous.Updated) && last <= now)
-            return $"Зафиксирован сброс Codex в {last.LocalDateTime:HH:mm}. Проверьте свои лимиты.";
+            return L.IsEnglish(lang)
+                ? $"Codex reset detected at {L.FormatTime(last, lang, timeZone)}. Check your limits."
+                : $"Зафиксирован сброс Codex в {L.FormatTime(last, lang, timeZone)}. Проверьте свои лимиты.";
         if (Active(now) && (!previous.Active(now) || Start != previous.Start || Target != previous.Target))
-            return "Возможен сброс Codex. " + Schedule(now);
+            return L.T(lang, "Возможен сброс Codex. ", "Possible Codex reset. ") + Schedule(now, lang, timeZone);
         return null;
     }
 }

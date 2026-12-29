@@ -37,24 +37,28 @@ record BurnForecast(
         _ => "⚪"
     };
 
-    public string SimpleText(DateTimeOffset now, TimeZoneInfo? timeZone = null)
+    public string SimpleText(DateTimeOffset now, TimeZoneInfo? timeZone = null, string? lang = null)
     {
         if (Status == BurnStatus.Unknown || Volatile)
-            return "Прогноз недоступен";
+            return L.T(lang, "Прогноз недоступен", "Forecast unavailable");
 
         if (Status == BurnStatus.Critical)
         {
             if (RunwayHours is not double runwayH || runwayH <= 0 || double.IsNaN(runwayH) || double.IsInfinity(runwayH))
-                return "Прогноз недоступен";
-            var tz = timeZone ?? TimeZoneInfo.Local;
-            var exhaustLocal = TimeZoneInfo.ConvertTime(now.ToUniversalTime().AddHours(runwayH), tz);
+                return L.T(lang, "Прогноз недоступен", "Forecast unavailable");
+            var exhaustUtc = now.ToUniversalTime().AddHours(runwayH);
             string when = runwayH > 24
-                ? exhaustLocal.ToString("dd.MM HH:mm", CultureInfo.InvariantCulture)
-                : exhaustLocal.ToString("HH:mm", CultureInfo.InvariantCulture);
-            return $"Хватит примерно на {BurnStore.FormatDuration(runwayH)} (до {when})";
+                ? L.FormatDateTime(exhaustUtc, lang, timeZone)
+                : L.FormatTime(exhaustUtc, lang, timeZone);
+            string dur = BurnStore.FormatDuration(runwayH, lang);
+            return L.IsEnglish(lang)
+                ? $"About {dur} left at this pace (until {when})"
+                : $"Хватит примерно на {dur} (до {when})";
         }
 
-        return ProjectedPct != null ? "Хватит до сброса" : "Прогноз недоступен";
+        return ProjectedPct != null
+            ? L.T(lang, "Хватит до сброса", "Lasts until reset")
+            : L.T(lang, "Прогноз недоступен", "Forecast unavailable");
     }
 }
 
@@ -179,31 +183,36 @@ sealed class BurnStore
             s.Points.RemoveRange(0, s.Points.Count - maxCount);
     }
 
-    public BurnForecast Evaluate(string source, Limit row, DateTimeOffset now)
+    public BurnForecast Evaluate(string source, Limit row, DateTimeOffset now, string? lang = null)
     {
         var nowUtc = now.ToUniversalTime();
         if (row.Reset is { } end && end.ToUniversalTime() <= nowUtc)
             return new(BurnStatus.Unknown, null, null, null, null, false, null, null,
-                "Ожидается обновление", "Ожидается обновление");
+                L.T(lang, "Ожидается обновление", "Waiting for refresh"),
+                L.T(lang, "Ожидается обновление", "Waiting for refresh"));
 
         if (row.Left is not double leftRaw)
             return new(BurnStatus.Unknown, null, null, null, null, false, null, null,
-                "Нет данных", "Недостаточно данных");
+                L.T(lang, "Нет данных", "Forecast unavailable"),
+                L.T(lang, "Недостаточно данных", "Forecast unavailable"));
 
         double left = Math.Clamp(leftRaw, 0, 100);
         if (left <= 0)
             return new(BurnStatus.Critical, null, 0, 0, row.Reset is { } r ? Math.Max(0, (r.ToUniversalTime() - nowUtc).TotalHours) : null,
-                false, null, null, "Квота исчерпана", "Квота исчерпана");
+                false, null, null,
+                L.T(lang, "Квота исчерпана", "Quota exhausted"),
+                L.T(lang, "Квота исчерпана", "Quota exhausted"));
 
         string key = $"{source}\n{row.Name}";
         if (!series.TryGetValue(key, out var s) || s.Points.Count == 0)
             return new(BurnStatus.Unknown, null, null, null, null, false, null, null,
-                "Мало данных", "Недостаточно данных");
+                L.T(lang, "Мало данных", "Forecast unavailable"),
+                L.T(lang, "Недостаточно данных", "Forecast unavailable"));
 
-        return EvaluateSeries(s, left, row.Reset, nowUtc);
+        return EvaluateSeries(s, left, row.Reset, nowUtc, lang);
     }
 
-    public static BurnForecast EvaluateSeries(BurnSeries s, double remainingPct, DateTimeOffset? reset, DateTimeOffset now)
+    public static BurnForecast EvaluateSeries(BurnSeries s, double remainingPct, DateTimeOffset? reset, DateTimeOffset now, string? lang = null)
     {
         var nowUtc = now.ToUniversalTime();
         var resetUtc = reset?.ToUniversalTime();
@@ -211,11 +220,14 @@ sealed class BurnStore
 
         if (resetUtc is { } end && end <= nowUtc)
             return new(BurnStatus.Unknown, null, null, null, null, false, null, null,
-                "Ожидается обновление", "Ожидается обновление");
+                L.T(lang, "Ожидается обновление", "Waiting for refresh"),
+                L.T(lang, "Ожидается обновление", "Waiting for refresh"));
 
         if (left <= 0)
             return new(BurnStatus.Critical, null, 0, 0, resetUtc is { } r ? Math.Max(0, (r - nowUtc).TotalHours) : null,
-                false, null, null, "Квота исчерпана", "Квота исчерпана");
+                false, null, null,
+                L.T(lang, "Квота исчерпана", "Quota exhausted"),
+                L.T(lang, "Квота исчерпана", "Quota exhausted"));
 
         bool weekly = BurnHistory.IsWeekly(s.Window);
         var staleLimit = weekly ? TimeSpan.FromHours(6) : TimeSpan.FromMinutes(60);
@@ -223,25 +235,29 @@ sealed class BurnStore
 
         if (s.Points.Count == 0)
             return new(BurnStatus.Unknown, null, null, null, null, false, null, null,
-                "Мало данных", "Недостаточно данных");
+                L.T(lang, "Мало данных", "Forecast unavailable"),
+                L.T(lang, "Недостаточно данных", "Forecast unavailable"));
 
         var last = s.Points[^1];
         if (nowUtc - last.At > staleLimit)
             return new(BurnStatus.Unknown, null, null, null, null, false, null, null,
-                "Данные устарели", "Обновите сеанс");
+                L.T(lang, "Данные устарели", "Data is stale"),
+                L.T(lang, "Обновите сеанс", "Refresh session"));
 
         var seriesReset = s.Reset?.ToUniversalTime();
         bool resetMismatch = (resetUtc == null) != (seriesReset == null)
             || (resetUtc is { } r1 && seriesReset is { } r2 && Math.Abs((r1 - r2).TotalMinutes) > 5);
         if (resetMismatch)
             return new(BurnStatus.Unknown, null, null, null, null, false, null, null,
-                "Мало данных", "Недостаточно данных");
+                L.T(lang, "Мало данных", "Forecast unavailable"),
+                L.T(lang, "Недостаточно данных", "Forecast unavailable"));
 
         var windowStart = nowUtc - lookback;
         var sample = s.Points.Where(p => p.At >= windowStart && p.At <= nowUtc).OrderBy(p => p.At).ToList();
         if (sample.Count < 3 || (sample[^1].At - sample[0].At).TotalMinutes < 15)
             return new(BurnStatus.Unknown, null, null, null, null, false, null, null,
-                "Мало данных", "Недостаточно данных");
+                L.T(lang, "Мало данных", "Forecast unavailable"),
+                L.T(lang, "Недостаточно данных", "Forecast unavailable"));
 
         // Theil-Sen median slope: resistant to isolated spikes and uneven polling intervals.
         List<double> rates = [];
@@ -258,7 +274,8 @@ sealed class BurnStore
         }
         if (rates.Count == 0)
             return new(BurnStatus.Unknown, null, null, null, null, false, null, null,
-                "Мало данных", "Недостаточно данных");
+                L.T(lang, "Мало данных", "Forecast unavailable"),
+                L.T(lang, "Недостаточно данных", "Forecast unavailable"));
 
         rates.Sort();
         double medianRate = Math.Max(0, Percentile(rates, 0.5));
@@ -272,25 +289,28 @@ sealed class BurnStore
         {
             var zeroStatus = left < 5 ? BurnStatus.Warning : BurnStatus.Ok;
             string line2 = resetUtc != null
-                ? left < 5 ? $"На грани · к сбросу ~{left:0}%" : $"К сбросу ~{left:0}%"
-                : left < 5 ? "Мало остатка" : "Хватит";
-            return new(zeroStatus, 0, null, left, 0, false, 0, 0, "Расход не наблюдался", line2);
+                ? left < 5 ? L.T(lang, $"На грани · к сбросу ~{left:0}%", $"Low · ~{left:0}% at reset")
+                    : L.T(lang, $"К сбросу ~{left:0}%", $"~{left:0}% at reset")
+                : left < 5 ? L.T(lang, "Мало остатка", "Low remaining") : L.T(lang, "Хватит", "Enough");
+            return new(zeroStatus, 0, null, left, 0, false, 0, 0,
+                L.T(lang, "Расход не наблюдался", "No usage observed"), line2);
         }
 
         double runwayH = left / medianRate;
+        string unit = L.T(lang, "п.п./ч", "pp/h");
         string rateText = isVolatile
-            ? $"−{FormatRate(q1)}…{FormatRate(q3)} п.п./ч"
-            : $"−{FormatRate(medianRate)} п.п./ч";
+            ? $"−{FormatRate(q1, lang)}…{FormatRate(q3, lang)} {unit}"
+            : $"−{FormatRate(medianRate, lang)} {unit}";
         string runwayLimitText = weekly
-            ? (runwayH > 168 ? ">7 д" : $"~{FormatDuration(runwayH)}")
-            : (runwayH > 24 ? ">24 ч" : $"~{FormatDuration(runwayH)}");
+            ? (runwayH > 168 ? L.T(lang, ">7 д", ">7d") : $"~{FormatDuration(runwayH, lang)}")
+            : (runwayH > 24 ? L.T(lang, ">24 ч", ">24h") : $"~{FormatDuration(runwayH, lang)}");
         string line1 = $"{rateText} · {runwayLimitText}";
 
         if (resetUtc is not { } target)
         {
             var st = left < 5 || runwayH < 1 ? BurnStatus.Warning : BurnStatus.Ok;
             return new(st, medianRate, runwayH, null, null, isVolatile, q1, q3, line1,
-                st == BurnStatus.Warning ? "Мало остатка" : "Темп в норме");
+                st == BurnStatus.Warning ? L.T(lang, "Мало остатка", "Low remaining") : L.T(lang, "Темп в норме", "Pace ok"));
         }
 
         double hoursLeft = (target - nowUtc).TotalHours;
@@ -303,21 +323,21 @@ sealed class BurnStore
         {
             status = BurnStatus.Critical;
             verdict = deficit >= 1.0 / 60.0
-                ? $"На {FormatDuration(deficit)} не хватит"
-                : "Вероятно не хватит";
+                ? L.T(lang, $"На {FormatDuration(deficit, lang)} не хватит", $"Short by {FormatDuration(deficit, lang)}")
+                : L.T(lang, "Вероятно не хватит", "Likely to run out");
         }
         else if (projected < 5 || runwayH < 1.15 * hoursLeft)
         {
             status = BurnStatus.Warning;
-            verdict = $"На грани · ~{Math.Max(0, projected):0}%";
+            verdict = L.T(lang, $"На грани · ~{Math.Max(0, projected):0}%", $"Close · ~{Math.Max(0, projected):0}%");
         }
         else
         {
             status = BurnStatus.Ok;
-            verdict = $"К сбросу ~{Math.Min(100, projected):0}%";
+            verdict = L.T(lang, $"К сбросу ~{Math.Min(100, projected):0}%", $"~{Math.Min(100, projected):0}% at reset");
         }
 
-        if (isVolatile) verdict += " · неустойчивый темп";
+        if (isVolatile) verdict += L.T(lang, " · неустойчивый темп", " · uneven pace");
         return new(status, medianRate, runwayH, projected, deficit, isVolatile, q1, q3, line1, verdict);
     }
 
@@ -357,19 +377,10 @@ sealed class BurnStore
         return lo == hi ? sorted[lo] : sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
     }
 
-    static string FormatRate(double r) =>
+    public static string FormatRate(double r, string? lang = null) =>
         r < 10 && Math.Abs(r - Math.Round(r)) >= 0.05
-            ? r.ToString("0.0", CultureInfo.GetCultureInfo("ru-RU"))
-            : r.ToString("0", CultureInfo.GetCultureInfo("ru-RU"));
+            ? L.FormatDecimal(r, lang, "0.0")
+            : L.FormatDecimal(r, lang, "0");
 
-    public static string FormatDuration(double hours)
-    {
-        long totalMin = Math.Max(1, (long)Math.Round(hours * 60));
-        long days = totalMin / (24 * 60);
-        long remHours = (totalMin % (24 * 60)) / 60;
-        long mins = totalMin % 60;
-        if (days > 0) return remHours > 0 ? $"{days} д {remHours} ч" : $"{days} д";
-        if (remHours > 0) return mins > 0 ? $"{remHours} ч {mins} мин" : $"{remHours} ч";
-        return $"{mins} мин";
-    }
+    public static string FormatDuration(double hours, string? lang = null) => L.FormatDuration(hours, lang);
 }
