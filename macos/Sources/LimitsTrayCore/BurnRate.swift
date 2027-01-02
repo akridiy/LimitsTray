@@ -141,7 +141,7 @@ public final class BurnStore {
         Array(series.values)
     }
 
-    public static func load(from fileURL: URL? = defaultURLFallback) -> BurnStore {
+    public static func load(from fileURL: URL? = BurnHistory.defaultURL) -> BurnStore {
         let store = BurnStore(fileURL: fileURL)
         guard let url = fileURL, FileManager.default.fileExists(atPath: url.path) else {
             return store
@@ -156,10 +156,6 @@ public final class BurnStore {
             // Corrupt or unreadable history should not break the widget.
         }
         return store
-    }
-
-    private static var defaultURLFallback: URL {
-        BurnHistory.defaultURL
     }
 
     @discardableResult

@@ -690,6 +690,22 @@ final class LimitsTrayTests: XCTestCase {
         )
         XCTAssertEqual(volatileCrit.simpleText(now: localNow, timeZone: tzPlus5), "Прогноз недоступен")
     }
+
+    func testBurnStoreLoadDefaultAndExplicitNil() {
+        // Omitted argument uses BurnHistory.defaultURL without referencing private members.
+        let defaultStore = BurnStore.load()
+        XCTAssertNotNil(defaultStore)
+
+        // Explicit nil creates an isolated in-memory store (no disk read/write).
+        let inMemory = BurnStore.load(from: nil)
+        XCTAssertTrue(inMemory.all.isEmpty)
+        let now = Date(timeIntervalSince1970: 1_772_359_200)
+        XCTAssertTrue(inMemory.record(source: "codex", window: "5 часов", remainingPct: 80, reset: nil, observedAt: now))
+        XCTAssertEqual(inMemory.all.count, 1)
+        inMemory.save()
+        inMemory.clear()
+        XCTAssertTrue(inMemory.all.isEmpty)
+    }
 }
 
 private final class MockURLProtocol: URLProtocol {
